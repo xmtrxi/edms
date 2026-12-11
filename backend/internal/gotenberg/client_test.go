@@ -106,7 +106,7 @@ func TestConvertOfficeToPDFErrors(t *testing.T) {
 		}))
 		defer server.Close()
 		pdf, err := New(server.URL, time.Second).ConvertOfficeToPDF(context.Background(), "a.bin", strings.NewReader("x"))
-		if pdf != nil || err == nil || err.Error() != "gotenberg convert failed: unsupported file" {
+		if pdf != nil || err == nil || err.Error() != "gotenberg convert failed (400 Bad Request): unsupported file" {
 			t.Fatalf("unexpected result %q, %v", pdf, err)
 		}
 	})

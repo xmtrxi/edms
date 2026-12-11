@@ -69,7 +69,7 @@ func (h *SearchHandler) search(c *echo.Context) error {
 			return respondError(c, http.StatusNotFound, "document not found")
 		}
 		h.log.Error("search failed", "error", err, "query", query, "user_id", user.ID)
-		return respondError(c, http.StatusInternalServerError, "search failed")
+		return serverError(c, err, "search failed")
 	}
 
 	ownerIDs := make([]string, 0, len(result.Items))
@@ -105,7 +105,7 @@ func (h *SearchHandler) reindex(c *echo.Context) error {
 		return respondError(c, http.StatusServiceUnavailable, "task queue is not configured")
 	}
 	if err := h.queue.Enqueue(c.Request().Context(), queue.TaskReindex, queue.ReindexPayload{}); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to enqueue reindex")
+		return serverError(c, err, "failed to enqueue reindex")
 	}
 	return respondJSON(c, http.StatusAccepted, dto.OK(map[string]string{"status": "queued"}))
 }

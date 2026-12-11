@@ -63,7 +63,7 @@ func (c *Client) ConvertOfficeToPDF(ctx context.Context, filename string, r io.R
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("gotenberg convert failed: %s", strings.TrimSpace(string(payload)))
+		return nil, fmt.Errorf("gotenberg convert failed (%s): %s", resp.Status, strings.TrimSpace(string(payload[:min(len(payload), 500)])))
 	}
 	return payload, nil
 }

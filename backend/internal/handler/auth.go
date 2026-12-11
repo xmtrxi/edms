@@ -145,7 +145,7 @@ func (h *AuthHandler) register(c *echo.Context) error {
 	meta.Method = database.SessionMethodSignup
 	token, err := h.service.StartSession(ctx, user, user.LastOrgID, meta)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to sign in")
+		return serverError(c, err, "failed to sign in")
 	}
 	return h.respondAuth(c, http.StatusCreated, user, token)
 }
@@ -187,7 +187,7 @@ func (h *AuthHandler) login(c *echo.Context) error {
 			h.limiter.Hit(ctx, ipKey, h.cfg.Security.LoginWindow)
 			return respondError(c, http.StatusUnauthorized, "invalid credentials")
 		}
-		return respondError(c, http.StatusInternalServerError, "failed to sign in")
+		return serverError(c, err, "failed to sign in")
 	}
 	h.limiter.Reset(ctx, emailKey)
 	if result.MFAToken != "" {
@@ -268,7 +268,7 @@ func (h *AuthHandler) resetPassword(c *echo.Context) error {
 		if errors.Is(err, service.ErrWeakPassword) || errors.Is(err, service.ErrInvalidLink) {
 			return respondError(c, http.StatusBadRequest, err.Error())
 		}
-		return respondError(c, http.StatusInternalServerError, "failed to reset password")
+		return serverError(c, err, "failed to reset password")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -288,7 +288,7 @@ func (h *AuthHandler) verifyEmail(c *echo.Context) error {
 		if errors.Is(err, service.ErrInvalidLink) {
 			return respondError(c, http.StatusBadRequest, err.Error())
 		}
-		return respondError(c, http.StatusInternalServerError, "failed to confirm email")
+		return serverError(c, err, "failed to confirm email")
 	}
 	return respondJSON(c, http.StatusOK, dto.OK(dto.NewUserResponse(user)))
 }
@@ -317,7 +317,7 @@ func (h *AuthHandler) respondAuth(c *echo.Context, status int, user *database.Us
 	ctx := c.Request().Context()
 	claims, err := h.service.ParseToken(token)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to sign in")
+		return serverError(c, err, "failed to sign in")
 	}
 	response := dto.AuthResponse{Token: token, User: dto.NewUserResponse(user)}
 	if org, err := h.service.Orgs.Get(ctx, claims.OrgID); err == nil {
@@ -342,7 +342,7 @@ func (h *AuthHandler) session(c *echo.Context) error {
 	user := middleware.CurrentUser(c)
 	orgs, err := h.service.Orgs.ForUser(c.Request().Context(), string(user.ID))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load organizations")
+		return serverError(c, err, "failed to load organizations")
 	}
 	items := make([]dto.OrganizationResponse, 0, len(orgs))
 	for i := range orgs {
@@ -407,7 +407,7 @@ func (h *AuthHandler) acceptInvitation(c *echo.Context) error {
 	}
 	token, _, err := h.service.SwitchOrganization(ctx, user, middleware.CurrentSessionID(c), string(org.ID))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to switch organization")
+		return serverError(c, err, "failed to switch organization")
 	}
 	membership, _ := h.service.Orgs.Membership(ctx, string(org.ID), string(user.ID))
 	role := ""
@@ -420,7 +420,7 @@ func (h *AuthHandler) acceptInvitation(c *echo.Context) error {
 func (h *AuthHandler) users(c *echo.Context) error {
 	users, err := h.service.ListUsers(c.Request().Context(), middleware.CurrentOrgID(c))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list users")
+		return serverError(c, err, "failed to list users")
 	}
 	items := make([]dto.UserResponse, 0, len(users))
 	for i := range users {
@@ -449,7 +449,7 @@ func newTokenResponse(token *database.APIToken, secret string) tokenResponse {
 func (h *AuthHandler) listTokens(c *echo.Context) error {
 	tokens, err := h.service.Tokens.List(c.Request().Context(), string(middleware.CurrentUser(c).ID), middleware.CurrentOrgID(c))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list tokens")
+		return serverError(c, err, "failed to list tokens")
 	}
 	items := make([]tokenResponse, 0, len(tokens))
 	for i := range tokens {

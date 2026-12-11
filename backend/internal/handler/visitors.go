@@ -53,7 +53,7 @@ func (h *VisitorsHandler) RegisterRoutes(api *echo.Group) {
 func (h *VisitorsHandler) list(c *echo.Context) error {
 	items, err := h.visitors.List(c.Request().Context(), string(middleware.CurrentUser(c).ID))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list visitor requests")
+		return serverError(c, err, "failed to list visitor requests")
 	}
 	return respondJSON(c, http.StatusOK, dto.List(items, int64(len(items)), 1, len(items)))
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 	"github.com/xmtrxi/edms/internal/config"
 	"github.com/xmtrxi/edms/internal/handler"
+	appmw "github.com/xmtrxi/edms/internal/middleware"
 	"github.com/xmtrxi/edms/internal/observability"
 	"github.com/xmtrxi/edms/internal/queue"
 )
@@ -33,7 +34,8 @@ func New(cfg config.Config, deps handler.Deps) *Server {
 	} else {
 		e.IPExtractor = echo.ExtractIPDirect()
 	}
-	e.Use(middleware.RequestLogger())
+	e.Use(middleware.RequestID())
+	e.Use(appmw.RequestLogger(deps.Logger))
 	e.Use(middleware.Recover())
 	e.Use(observability.TracingMiddleware())
 	e.Use(observability.Middleware())
@@ -53,7 +55,7 @@ func New(cfg config.Config, deps handler.Deps) *Server {
 		AllowOrigins:  origins,
 		AllowMethods:  []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodOptions},
 		AllowHeaders:  []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization, "X-Visitor-Token", "X-Link-Password", "Mcp-Session-Id", "Mcp-Protocol-Version"},
-		ExposeHeaders: []string{"X-Preview-Kind", echo.HeaderContentDisposition},
+		ExposeHeaders: []string{"X-Preview-Kind", echo.HeaderContentDisposition, echo.HeaderXRequestID},
 	}))
 
 	s := &Server{

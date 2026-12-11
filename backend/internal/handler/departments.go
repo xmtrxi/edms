@@ -25,7 +25,7 @@ func (h *DepartmentsHandler) RegisterRoutes(api *echo.Group) {
 func (h *DepartmentsHandler) list(c *echo.Context) error {
 	result, err := surrealdb.Query[[]database.Department](c.Request().Context(), h.db, "SELECT * FROM departments ORDER BY name", nil)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list departments")
+		return serverError(c, err, "failed to list departments")
 	}
 	items := []database.Department{}
 	if result != nil && len(*result) > 0 {

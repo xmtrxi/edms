@@ -89,7 +89,7 @@ func (h *VersionsHandler) handleError(c *echo.Context, err error) error {
 	case errors.Is(err, service.ErrForbidden):
 		return respondError(c, http.StatusForbidden, "forbidden")
 	default:
-		return respondError(c, http.StatusInternalServerError, "version request failed")
+		return serverError(c, err, "version request failed")
 	}
 }
 

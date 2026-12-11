@@ -59,7 +59,7 @@ func (h *SharingHandler) searchPrincipals(c *echo.Context) error {
 	actor, _ := service.ActorFrom(c.Request().Context())
 	options, err := h.principals.Search(c.Request().Context(), actor.OrgID, c.QueryParam("q"), actor.IsGuest())
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to search people and teams")
+		return serverError(c, err, "failed to search people and teams")
 	}
 	return respondJSON(c, http.StatusOK, dto.List(options, int64(len(options)), 1, len(options)))
 }
@@ -167,7 +167,7 @@ func (h *SharingHandler) requestAccess(c *echo.Context) error {
 func (h *SharingHandler) accessRequests(c *echo.Context) error {
 	items, err := h.sharing.AccessRequests(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list access requests")
+		return serverError(c, err, "failed to list access requests")
 	}
 	return respondJSON(c, http.StatusOK, dto.List(items, int64(len(items)), 1, len(items)))
 }
@@ -195,7 +195,7 @@ func (h *SharingHandler) deny(c *echo.Context) error {
 func (h *SharingHandler) policy(c *echo.Context) error {
 	policy, err := h.sharing.Policy(c.Request().Context(), middleware.CurrentOrgID(c))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load sharing policy")
+		return serverError(c, err, "failed to load sharing policy")
 	}
 	return respondJSON(c, http.StatusOK, dto.OK(policy))
 }

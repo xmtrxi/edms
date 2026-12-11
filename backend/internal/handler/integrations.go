@@ -74,7 +74,7 @@ func (h *IntegrationsHandler) reconcileNow(c *echo.Context) error {
 	_ = c.Bind(&r)
 	result, err := h.reconcile.Reconcile(c.Request().Context(), r.RequeueDead)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to retry stuck work: "+err.Error())
+		return serverError(c, err, "failed to retry stuck work: "+err.Error())
 	}
 	return respondJSON(c, http.StatusOK, dto.OK(result))
 }
@@ -121,7 +121,7 @@ func (h *IntegrationsHandler) deadTaskAction(c *echo.Context, action func(queue,
 		return respondError(c, http.StatusNotFound, err.Error())
 	}
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, err.Error())
+		return serverError(c, err, err.Error())
 	}
 	_ = service.WriteAudit(c.Request().Context(), h.auth.DB, actor(c), audit, "task", c.Param("id"), map[string]any{"queue": c.Param("queue")})
 	return c.NoContent(http.StatusNoContent)

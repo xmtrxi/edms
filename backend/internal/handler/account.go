@@ -42,7 +42,7 @@ func (h *AuthHandler) logout(c *echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "personal access tokens are revoked from settings")
 	}
 	if err := h.service.Sessions.Revoke(c.Request().Context(), string(middleware.CurrentUser(c).ID), sid); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to sign out")
+		return serverError(c, err, "failed to sign out")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -61,7 +61,7 @@ type sessionResponse struct {
 func (h *AuthHandler) sessions(c *echo.Context) error {
 	items, err := h.service.Sessions.List(c.Request().Context(), string(middleware.CurrentUser(c).ID))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list sessions")
+		return serverError(c, err, "failed to list sessions")
 	}
 	current := middleware.CurrentSessionID(c)
 	out := make([]sessionResponse, 0, len(items))
@@ -85,7 +85,7 @@ func (h *AuthHandler) revokeOtherSessions(c *echo.Context) error {
 		return respondError(c, http.StatusForbidden, "sign in to manage sessions")
 	}
 	if err := h.service.Sessions.RevokeAll(c.Request().Context(), string(middleware.CurrentUser(c).ID), sid); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to sign out other sessions")
+		return serverError(c, err, "failed to sign out other sessions")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -116,7 +116,7 @@ func (h *AuthHandler) changePassword(c *echo.Context) error {
 	case errors.Is(err, service.ErrWeakPassword):
 		return respondError(c, http.StatusBadRequest, err.Error())
 	}
-	return respondError(c, http.StatusInternalServerError, "failed to change password")
+	return serverError(c, err, "failed to change password")
 }
 
 func (h *AuthHandler) sendVerification(c *echo.Context) error {
@@ -125,7 +125,7 @@ func (h *AuthHandler) sendVerification(c *echo.Context) error {
 		return err
 	}
 	if err := h.service.SendVerification(c.Request().Context(), user); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to send verification email")
+		return serverError(c, err, "failed to send verification email")
 	}
 	return c.NoContent(http.StatusAccepted)
 }

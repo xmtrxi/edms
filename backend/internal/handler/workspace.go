@@ -58,14 +58,14 @@ func actor(c *echo.Context) string { return string(middleware.CurrentUser(c).ID)
 func (h *WorkspaceHandler) dashboard(c *echo.Context) error {
 	item, err := h.workspace.Dashboard(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, 500, "failed to load dashboard")
+		return serverError(c, err, "failed to load dashboard")
 	}
 	return respondJSON(c, 200, dto.OK(item))
 }
 func (h *WorkspaceHandler) favorites(c *echo.Context) error {
 	items, err := h.workspace.Favorites(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, 500, "failed to list favorites")
+		return serverError(c, err, "failed to list favorites")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
@@ -84,7 +84,7 @@ func (h *WorkspaceHandler) unfavorite(c *echo.Context) error {
 func (h *WorkspaceHandler) trash(c *echo.Context) error {
 	items, err := h.workspace.Trash(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, 500, "failed to list trash")
+		return serverError(c, err, "failed to list trash")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
@@ -103,21 +103,21 @@ func (h *WorkspaceHandler) restore(c *echo.Context) error {
 func (h *WorkspaceHandler) shared(c *echo.Context) error {
 	items, err := h.workspace.Shared(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, 500, "failed to list shared files")
+		return serverError(c, err, "failed to list shared files")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
 func (h *WorkspaceHandler) workflows(c *echo.Context) error {
 	items, err := h.workspace.Workflows(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, 500, "failed to list workflows")
+		return serverError(c, err, "failed to list workflows")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
 func (h *WorkspaceHandler) settings(c *echo.Context) error {
 	values, err := h.workspace.Settings(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, 500, "failed to load settings")
+		return serverError(c, err, "failed to load settings")
 	}
 	return respondJSON(c, 200, dto.OK(values))
 }
@@ -128,7 +128,7 @@ func (h *WorkspaceHandler) saveSettings(c *echo.Context) error {
 	}
 	saved, err := h.workspace.SaveSettings(c.Request().Context(), actor(c), values)
 	if err != nil {
-		return respondError(c, 500, "failed to save settings")
+		return serverError(c, err, "failed to save settings")
 	}
 	return respondJSON(c, 200, dto.OK(saved))
 }
@@ -138,7 +138,7 @@ func (h *WorkspaceHandler) storageStatus(c *echo.Context) error {
 func (h *WorkspaceHandler) privacyExport(c *echo.Context) error {
 	data, err := h.workspace.PrivacyExport(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, 500, "failed to export data")
+		return serverError(c, err, "failed to export data")
 	}
 	c.Response().Header().Set(echo.HeaderContentDisposition, "attachment; filename=\"my-edms-data.json\"")
 	return respondJSON(c, 200, data)
@@ -146,14 +146,14 @@ func (h *WorkspaceHandler) privacyExport(c *echo.Context) error {
 func (h *WorkspaceHandler) deletionRequest(c *echo.Context) error {
 	item, err := h.workspace.RequestDeletion(c.Request().Context(), actor(c))
 	if err != nil {
-		return respondError(c, 500, "failed to create deletion request")
+		return serverError(c, err, "failed to create deletion request")
 	}
 	return respondJSON(c, 202, dto.Created(item))
 }
 func (h *WorkspaceHandler) legalHolds(c *echo.Context) error {
 	items, err := h.workspace.LegalHolds(c.Request().Context())
 	if err != nil {
-		return respondError(c, 500, "failed to list legal holds")
+		return serverError(c, err, "failed to list legal holds")
 	}
 	return respondJSON(c, 200, dto.OK(items))
 }

@@ -16,6 +16,15 @@ import (
 
 var ErrNoPreview = errors.New("no preview is available for this file type")
 
+// PreviewFailedError explains why a file could not be prepared for viewing.
+type PreviewFailedError struct{ Err error }
+
+func (e *PreviewFailedError) Error() string {
+	return "this file couldn't be converted for preview: " + e.Err.Error()
+}
+
+func (e *PreviewFailedError) Unwrap() error { return e.Err }
+
 // Preview kinds the viewer understands.
 const (
 	PreviewPDF   = "pdf"
@@ -23,7 +32,12 @@ const (
 	PreviewText  = "text"
 	PreviewVideo = "video"
 	PreviewAudio = "audio"
+	// PreviewDocx is the original Word file, rendered by the browser when the
+	// server cannot convert it.
+	PreviewDocx = "docx"
 )
+
+const docxMIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 // officeExtensions are converted to PDF for viewing.
 var officeExtensions = map[string]bool{
@@ -51,6 +65,9 @@ type Preview struct {
 	MimeType string
 	Name     string
 	Body     io.ReadCloser
+	// Fallback is why the server could not convert the file, when the
+	// browser is left to render the original instead.
+	Fallback string
 }
 
 // PreviewKind classifies a mime type and file name for the viewer.
@@ -118,7 +135,7 @@ func (s *PreviewService) Rendition(ctx context.Context, doc *database.Document) 
 		}
 	}
 	if s.office == nil {
-		return nil, ErrNoPreview
+		return s.docxFallback(ctx, doc, errors.New("no document converter is configured"))
 	}
 	original, err := s.storage.Download(ctx, doc.StoragePath)
 	if err != nil {
@@ -127,9 +144,22 @@ func (s *PreviewService) Rendition(ctx context.Context, doc *database.Document) 
 	defer func() { _ = original.Close() }()
 	pdf, err := s.office.ConvertOfficeToPDF(ctx, doc.Name, original)
 	if err != nil {
-		return nil, fmt.Errorf("convert for preview: %w", err)
+		return s.docxFallback(ctx, doc, err)
 	}
 	// A failed cache write only costs a later re-conversion.
 	_ = s.storage.Upload(ctx, cachePath, bytes.NewReader(pdf))
 	return &Preview{Kind: PreviewPDF, MimeType: "application/pdf", Name: doc.Name + ".pdf", Body: io.NopCloser(bytes.NewReader(pdf))}, nil
+}
+
+// docxFallback hands a Word file to the browser to render when conversion is
+// unavailable; other formats report why they could not be converted.
+func (s *PreviewService) docxFallback(ctx context.Context, doc *database.Document, cause error) (*Preview, error) {
+	if !strings.EqualFold(path.Ext(doc.Name), ".docx") {
+		return nil, &PreviewFailedError{Err: cause}
+	}
+	body, err := s.storage.Download(ctx, doc.StoragePath)
+	if err != nil {
+		return nil, fmt.Errorf("open file: %w", err)
+	}
+	return &Preview{Kind: PreviewDocx, MimeType: docxMIME, Name: doc.Name, Body: body, Fallback: cause.Error()}, nil
 }

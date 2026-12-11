@@ -59,7 +59,7 @@ func (h *FormsHandler) setStatus(c *echo.Context, status string) error {
 func (h *FormsHandler) templates(c *echo.Context) error {
 	items, e := h.forms.Templates(c.Request().Context())
 	if e != nil {
-		return respondError(c, 500, "failed to list forms")
+		return serverError(c, e, "failed to list forms")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
@@ -88,14 +88,14 @@ func (h *FormsHandler) submit(c *echo.Context) error {
 func (h *FormsHandler) submissions(c *echo.Context) error {
 	items, e := h.forms.Submissions(c.Request().Context(), string(middleware.CurrentUser(c).ID))
 	if e != nil {
-		return respondError(c, 500, "failed to list submissions")
+		return serverError(c, e, "failed to list submissions")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
 func (h *FormsHandler) pending(c *echo.Context) error {
 	items, err := h.forms.Pending(c.Request().Context(), string(middleware.CurrentUser(c).ID))
 	if err != nil {
-		return respondError(c, 500, "failed to list pending submissions")
+		return serverError(c, err, "failed to list pending submissions")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }

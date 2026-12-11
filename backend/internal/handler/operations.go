@@ -49,7 +49,7 @@ func parseSince(value string) time.Time {
 func (h *OperationsHandler) audit(c *echo.Context) error {
 	items, err := h.operations.Audit(c.Request().Context(), c.QueryParam("action"), c.QueryParam("resource"), parseSince(c.QueryParam("since")))
 	if err != nil {
-		return respondError(c, 500, "failed to list audit events")
+		return serverError(c, err, "failed to list audit events")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
@@ -70,7 +70,7 @@ func (h *OperationsHandler) purgeAudit(c *echo.Context) error {
 func (h *OperationsHandler) emails(c *echo.Context) error {
 	items, err := h.operations.Emails(c.Request().Context())
 	if err != nil {
-		return respondError(c, 500, "failed to list email deliveries")
+		return serverError(c, err, "failed to list email deliveries")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
@@ -127,7 +127,7 @@ func (h *OperationsHandler) emailEvents(c *echo.Context) error {
 	}
 	matched, err := h.operations.ApplyEmailEvents(c.Request().Context(), events)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to record callback")
+		return serverError(c, err, "failed to record callback")
 	}
 	return respondJSON(c, http.StatusOK, map[string]int{"received": len(events), "matched": matched})
 }

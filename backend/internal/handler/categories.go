@@ -42,7 +42,7 @@ func (h *CategoriesHandler) list(c *echo.Context) error {
 	user := middleware.CurrentUser(c)
 	categories, err := h.categories.List(c.Request().Context(), string(user.ID))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list categories")
+		return serverError(c, err, "failed to list categories")
 	}
 	return respondJSON(c, http.StatusOK, dto.List(categories, int64(len(categories)), 1, len(categories)))
 }

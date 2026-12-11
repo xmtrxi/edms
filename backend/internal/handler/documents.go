@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -39,11 +40,13 @@ type DocumentsHandler struct {
 	signingSvc    *service.SigningService
 	previews      *service.PreviewService
 	uploads       *service.UploadService
+	log           *slog.Logger
 }
 
 func NewDocumentsHandler(deps Deps) *DocumentsHandler {
 	handler := &DocumentsHandler{
 		cfg:           deps.Cfg,
+		log:           deps.Logger,
 		docs:          service.NewDocumentService(deps.Cfg, deps.Client(), deps.Storage, deps.Queue, deps.Search, deps.Logger),
 		auth:          service.NewAuthService(deps.Cfg, deps.Client(), deps.Logger),
 		search:        service.NewSearchService(deps.Client(), deps.Storage, deps.Search, deps.Logger),
@@ -168,7 +171,7 @@ func (h *DocumentsHandler) list(c *echo.Context) error {
 			if errors.Is(err, service.ErrCategoryNotFound) {
 				return respondError(c, http.StatusNotFound, "category not found")
 			}
-			return respondError(c, http.StatusInternalServerError, "failed to list documents")
+			return serverError(c, err, "failed to list documents")
 		}
 		if len(ids) == 0 {
 			return respondJSON(c, http.StatusOK, dto.List([]dto.DocumentResponse{}, 0, page, pageSize))
@@ -204,7 +207,7 @@ func (h *DocumentsHandler) list(c *echo.Context) error {
 		PageSize:     pageSize,
 	})
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list documents")
+		return serverError(c, err, "failed to list documents")
 	}
 
 	ids := make([]string, 0, len(result.Items))
@@ -213,7 +216,7 @@ func (h *DocumentsHandler) list(c *echo.Context) error {
 	}
 	categories, err := h.categories.CategoriesForDocuments(c.Request().Context(), ids)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list documents")
+		return serverError(c, err, "failed to list documents")
 	}
 
 	ownerIDs := make([]string, 0, len(result.Items))
@@ -234,7 +237,7 @@ func (h *DocumentsHandler) folders(c *echo.Context) error {
 	user := middleware.CurrentUser(c)
 	folders, err := h.docs.Folders(c.Request().Context(), string(user.ID))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list folders")
+		return serverError(c, err, "failed to list folders")
 	}
 	for i := range folders {
 		for _, categoryID := range folders[i].CategoryIDs {
@@ -338,7 +341,7 @@ func (h *DocumentsHandler) upload(c *echo.Context) error {
 		if response, ok := scanRefusal(c, err); ok {
 			return response
 		}
-		return respondError(c, http.StatusInternalServerError, "failed to upload document")
+		return serverError(c, err, "failed to upload document")
 	}
 
 	var category *dto.CategoryResponse
@@ -405,7 +408,7 @@ func (h *DocumentsHandler) createBlank(c *echo.Context) error {
 		if errors.Is(err, service.ErrInvalidGrant) {
 			return respondError(c, http.StatusBadRequest, err.Error())
 		}
-		return respondError(c, http.StatusInternalServerError, "failed to create the document")
+		return serverError(c, err, "failed to create the document")
 	}
 	response := dto.NewDocumentResponse(doc).WithOwner(user).WithPermissions(h.permissions(c, doc))
 	return respondJSON(c, http.StatusCreated, dto.Created(response))
@@ -487,7 +490,7 @@ func (h *DocumentsHandler) sync(c *echo.Context) error {
 	}
 	result, err := h.docs.Sync(c.Request().Context(), string(user.ID), workers, dryRun)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to sync storage")
+		return serverError(c, err, "failed to sync storage")
 	}
 	if dryRun {
 		return respondJSON(c, http.StatusOK, dto.WithMessage(result, "storage dry run completed; no documents were imported or queued for OCR"))
@@ -503,7 +506,7 @@ func (h *DocumentsHandler) get(c *echo.Context) error {
 	}
 	categories, err := h.categories.CategoriesForDocuments(c.Request().Context(), []string{string(doc.ID)})
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "request failed")
+		return serverError(c, err, "request failed")
 	}
 	response := dto.NewDocumentResponse(doc).WithOwner(h.owner(c, doc)).WithOCR(extraction).WithCategory(categoryFor(categories, string(doc.ID))).WithPermissions(h.permissions(c, doc))
 	return respondJSON(c, http.StatusOK, dto.OK(response))
@@ -530,12 +533,12 @@ func (h *DocumentsHandler) setCategory(c *echo.Context) error {
 		if errors.Is(err, service.ErrCategoryNotFound) {
 			return respondError(c, http.StatusNotFound, "category not found")
 		}
-		return respondError(c, http.StatusInternalServerError, "could not update the document category")
+		return serverError(c, err, "could not update the document category")
 	}
 
 	categories, err := h.categories.CategoriesForDocuments(c.Request().Context(), []string{string(doc.ID)})
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "request failed")
+		return serverError(c, err, "request failed")
 	}
 	return respondJSON(c, http.StatusOK, dto.OK(dto.NewDocumentResponse(doc).WithOwner(h.owner(c, doc)).WithCategory(categoryFor(categories, string(doc.ID)))))
 }
@@ -616,9 +619,20 @@ func (h *DocumentsHandler) preview(c *echo.Context) error {
 		if errors.Is(err, service.ErrNoPreview) {
 			return respondError(c, http.StatusUnsupportedMediaType, err.Error())
 		}
+		var failed *service.PreviewFailedError
+		if errors.As(err, &failed) {
+			h.logger().Warn("preview conversion failed", "document_id", c.Param("id"), "error", failed.Err)
+			return respondError(c, http.StatusBadGateway, failed.Error())
+		}
+		if !errors.Is(err, service.ErrDocumentNotFound) && !errors.Is(err, service.ErrForbidden) {
+			h.logger().Error("preview failed", "document_id", c.Param("id"), "error", err)
+		}
 		return h.handleError(c, err)
 	}
 	defer func() { _ = preview.Body.Close() }()
+	if preview.Fallback != "" {
+		h.logger().Warn("preview conversion failed; browser renders the original", "document_id", c.Param("id"), "error", preview.Fallback)
+	}
 	header := c.Response().Header()
 	header.Set("X-Preview-Kind", preview.Kind)
 	header.Set("Cache-Control", "private, no-store")
@@ -632,7 +646,7 @@ func (h *DocumentsHandler) delete(c *echo.Context) error {
 		return h.handleError(c, err)
 	}
 	if err := h.categories.RemoveDocument(c.Request().Context(), c.Param("id")); err != nil {
-		return respondError(c, http.StatusInternalServerError, "request failed")
+		return serverError(c, err, "request failed")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -667,7 +681,7 @@ func (h *DocumentsHandler) sign(c *echo.Context) error {
 	now := time.Now().UTC()
 	request, err := surrealdb.Create[database.SigningRequest](c.Request().Context(), h.db, "signing_requests", &database.SigningRequest{DocumentID: string(document.ID), DocumentVersionID: document.CurrentVersionID, RequestedBy: actor(c), Provider: h.cfg.Signing.Provider, ProviderDocumentID: result.DocumentID, SigningURL: result.SigningURL, Status: database.SigningStatusSent, CreatedAt: now, UpdatedAt: now})
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to save signing request")
+		return serverError(c, err, "failed to save signing request")
 	}
 	return respondJSON(c, http.StatusCreated, dto.Created(request))
 }
@@ -691,7 +705,7 @@ func (h *DocumentsHandler) handleError(c *echo.Context, err error) error {
 	case errors.Is(err, service.ErrForbidden):
 		return respondError(c, http.StatusForbidden, "forbidden")
 	default:
-		return respondError(c, http.StatusInternalServerError, "request failed")
+		return serverError(c, err, "request failed")
 	}
 }
 
@@ -795,4 +809,11 @@ func uploadError(c *echo.Context, err error) error {
 	default:
 		return respondError(c, http.StatusBadRequest, err.Error())
 	}
+}
+
+func (h *DocumentsHandler) logger() *slog.Logger {
+	if h.log == nil {
+		return slog.Default()
+	}
+	return h.log
 }

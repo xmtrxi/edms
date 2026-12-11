@@ -13,6 +13,7 @@ import (
 	"github.com/xmtrxi/edms/internal/config"
 	"github.com/xmtrxi/edms/internal/database"
 	"github.com/xmtrxi/edms/internal/gotenberg"
+	"github.com/xmtrxi/edms/internal/middleware"
 	"github.com/xmtrxi/edms/internal/queue"
 	"github.com/xmtrxi/edms/internal/realtime"
 	"github.com/xmtrxi/edms/internal/scan"
@@ -50,6 +51,13 @@ func respondJSON[T any](c *echo.Context, code int, data T) error {
 
 func respondError(c *echo.Context, code int, message string) error {
 	return c.JSON(code, map[string]string{"error": message})
+}
+
+// serverError answers 500 with a safe message and hands the real error to
+// the request log.
+func serverError(c *echo.Context, err error, message string) error {
+	middleware.RecordError(c, err)
+	return respondError(c, http.StatusInternalServerError, message)
 }
 
 // scanRefusal answers an upload the malware scanner refused. It reports false

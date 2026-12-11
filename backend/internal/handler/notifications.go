@@ -37,7 +37,7 @@ func (h *NotificationsHandler) list(c *echo.Context) error {
 	limit, _ := strconv.Atoi(c.QueryParam("limit"))
 	page, err := h.notifications.List(c.Request().Context(), string(middleware.CurrentUser(c).ID), c.QueryParam("unread") == "true", limit)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load notifications")
+		return serverError(c, err, "failed to load notifications")
 	}
 	return respondJSON(c, http.StatusOK, dto.OK(page))
 }
@@ -48,21 +48,21 @@ func (h *NotificationsHandler) read(c *echo.Context) error {
 		return respondError(c, http.StatusNotFound, err.Error())
 	}
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to update notification")
+		return serverError(c, err, "failed to update notification")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *NotificationsHandler) readAll(c *echo.Context) error {
 	if err := h.notifications.MarkAllRead(c.Request().Context(), string(middleware.CurrentUser(c).ID)); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to update notifications")
+		return serverError(c, err, "failed to update notifications")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *NotificationsHandler) clear(c *echo.Context) error {
 	if err := h.notifications.Clear(c.Request().Context(), string(middleware.CurrentUser(c).ID)); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to clear notifications")
+		return serverError(c, err, "failed to clear notifications")
 	}
 	return c.NoContent(http.StatusNoContent)
 }

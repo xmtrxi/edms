@@ -42,7 +42,7 @@ func (h *OrganizationsHandler) RegisterRoutes(api *echo.Group) {
 func (h *OrganizationsHandler) list(c *echo.Context) error {
 	orgs, err := h.orgs.ForUser(c.Request().Context(), string(middleware.CurrentUser(c).ID))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list organizations")
+		return serverError(c, err, "failed to list organizations")
 	}
 	items := make([]dto.OrganizationResponse, 0, len(orgs))
 	for i := range orgs {
@@ -75,7 +75,7 @@ func (h *OrganizationsHandler) create(c *echo.Context) error {
 	}
 	token, _, err := h.auth.SwitchOrganization(ctx, user, middleware.CurrentSessionID(c), string(org.ID))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to switch organization")
+		return serverError(c, err, "failed to switch organization")
 	}
 	return respondJSON(c, http.StatusCreated, dto.Created(dto.SwitchOrganizationResponse{Token: token, Organization: dto.NewOrganizationResponse(org, "owner")}))
 }
@@ -105,7 +105,7 @@ func (h *OrganizationsHandler) rename(c *echo.Context) error {
 func (h *OrganizationsHandler) members(c *echo.Context) error {
 	members, err := h.orgs.Members(c.Request().Context(), middleware.CurrentOrgID(c))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list members")
+		return serverError(c, err, "failed to list members")
 	}
 	items := make([]dto.MemberResponse, 0, len(members))
 	for _, member := range members {
@@ -150,7 +150,7 @@ func respondMemberError(c *echo.Context, err error) error {
 func (h *OrganizationsHandler) invitations(c *echo.Context) error {
 	invites, err := h.orgs.Invitations(c.Request().Context(), middleware.CurrentOrgID(c))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list invitations")
+		return serverError(c, err, "failed to list invitations")
 	}
 	items := make([]dto.InvitationResponse, 0, len(invites))
 	for i := range invites {
@@ -203,7 +203,7 @@ func (h *OrganizationsHandler) createAgent(c *echo.Context) error {
 	}
 	token, secret, err := h.auth.Tokens.Create(ctx, string(agent.ID), orgID, service.TokenInput{Name: r.Name + " token", Scopes: scopes})
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "agent created, but its token could not be issued")
+		return serverError(c, err, "agent created, but its token could not be issued")
 	}
 	return respondJSON(c, http.StatusCreated, dto.Created(map[string]any{
 		"agent": dto.NewUserResponse(agent), "token": secret, "scopes": token.Scopes,

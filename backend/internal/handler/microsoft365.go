@@ -52,7 +52,7 @@ func newM365Response(session *database.M365Session) m365Response {
 func (h *Microsoft365Handler) status(c *echo.Context) error {
 	session, err := h.m365.Session(c.Request().Context(), actor(c), c.Param("id"))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load Microsoft 365 status")
+		return serverError(c, err, "failed to load Microsoft 365 status")
 	}
 	return respondJSON(c, http.StatusOK, dto.OK(newM365Response(session)))
 }

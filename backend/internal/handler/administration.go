@@ -66,7 +66,7 @@ func (h *AdministrationHandler) invite(c *echo.Context) error {
 func (h *AdministrationHandler) listDepartments(c *echo.Context) error {
 	items, e := h.service.Departments(c.Request().Context(), middleware.CurrentOrgID(c))
 	if e != nil {
-		return respondError(c, 500, "failed to list departments")
+		return serverError(c, e, "failed to list departments")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
@@ -105,7 +105,7 @@ func (h *AdministrationHandler) addMember(c *echo.Context) error {
 func (h *AdministrationHandler) listRoles(c *echo.Context) error {
 	items, e := h.service.Roles(c.Request().Context(), middleware.CurrentOrgID(c))
 	if e != nil {
-		return respondError(c, 500, "failed to list roles")
+		return serverError(c, e, "failed to list roles")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
@@ -187,7 +187,7 @@ func (h *AdministrationHandler) removeMember(c *echo.Context) error {
 func (h *AdministrationHandler) listGroups(c *echo.Context) error {
 	items, e := h.service.Groups(c.Request().Context(), middleware.CurrentOrgID(c))
 	if e != nil {
-		return respondError(c, 500, "failed to list groups")
+		return serverError(c, e, "failed to list groups")
 	}
 	return respondJSON(c, 200, dto.List(items, int64(len(items)), 1, len(items)))
 }
