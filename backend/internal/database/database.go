@@ -157,12 +157,12 @@ func (c *authedWS) Connect(ctx context.Context) error {
 		return err
 	}
 	if hasCredentials(c.cfg) {
-		if _, err := c.Connection.SignIn(ctx, credentials(c.cfg)); err != nil {
+		if _, err := c.SignIn(ctx, credentials(c.cfg)); err != nil {
 			_ = c.Connection.Close(ctx)
 			return fmt.Errorf("sign in to surrealdb: %w", err)
 		}
 	}
-	if err := c.Connection.Use(ctx, c.cfg.Namespace, c.cfg.Database); err != nil {
+	if err := c.Use(ctx, c.cfg.Namespace, c.cfg.Database); err != nil {
 		_ = c.Connection.Close(ctx)
 		return fmt.Errorf("select surrealdb namespace/database: %w", err)
 	}
