@@ -42,5 +42,6 @@ func Migrations() []surrealgoorm.Migration {
 		addPDFJobs{},
 		addM365Sessions{},
 		addEmailEvents{},
+		addStorageConnections{},
 	}
 }

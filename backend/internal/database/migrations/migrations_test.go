@@ -49,6 +49,7 @@ func TestMigrationsAreRegisteredInOrder(t *testing.T) {
 		"036_add_pdf_jobs",
 		"037_add_m365_sessions",
 		"038_add_email_events",
+		"039_add_storage_connections",
 	}
 	if len(migrations) != len(expected) {
 		t.Fatalf("expected %d migrations, got %d", len(expected), len(migrations))

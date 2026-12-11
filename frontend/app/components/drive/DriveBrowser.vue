@@ -8,6 +8,7 @@
     FileSpreadsheetIcon,
     FileTextIcon,
     FolderPlusIcon,
+    Loader2Icon,
     PlusIcon,
     PresentationIcon,
     InboxIcon,
@@ -32,6 +33,7 @@
   import MoveDialog from "@/components/drive/MoveDialog.vue";
   import FileTypeIcon from "@/components/FileTypeIcon.vue";
   import FolderPermissionEditor from "@/components/folders/FolderPermissionEditor.vue";
+  import StoragePicker from "@/components/storage/StoragePicker.vue";
   import { Button } from "@/components/ui/button";
   import { Checkbox } from "@/components/ui/checkbox";
   import {
@@ -326,20 +328,27 @@
 
   const newFolderOpen = shallowRef(false);
   const newFolderName = shallowRef("");
+  const newFolderStorage = shallowRef("");
+  const creatingFolder = shallowRef(false);
   const createFolder = async () => {
     const name = newFolderName.value.trim();
-    if (!name) return;
+    if (!name || creatingFolder.value) return;
+    creatingFolder.value = true;
     const created = await folderService.createFolder({
       name,
       parent_id: props.folderId || undefined,
       inherit_permissions: true,
+      storage_connection_id: newFolderStorage.value || undefined,
     });
+    creatingFolder.value = false;
     if (!created) {
       toast.error(folderService.error.value || "Could not create folder");
       return;
     }
+    toast.success(`Folder “${created.name}” created`);
     newFolderOpen.value = false;
     newFolderName.value = "";
+    newFolderStorage.value = "";
     refresh();
   };
 
@@ -816,13 +825,23 @@
           }}
         </DialogDescription>
       </DialogHeader>
-      <form @submit.prevent="createFolder">
-        <Label for="folder-name" class="sr-only">Folder name</Label>
-        <Input id="folder-name" v-model="newFolderName" placeholder="Folder name" autofocus />
+      <form class="min-w-0 space-y-4" @submit.prevent="createFolder">
+        <div>
+          <Label for="folder-name" class="sr-only">Folder name</Label>
+          <Input id="folder-name" v-model="newFolderName" placeholder="Folder name" autofocus />
+        </div>
+        <StoragePicker v-if="newFolderOpen" v-model="newFolderStorage" :inside="current?.name" />
       </form>
       <DialogFooter>
         <Button variant="outline" @click="newFolderOpen = false">Cancel</Button>
-        <Button :disabled="!newFolderName.trim()" @click="createFolder">Create</Button>
+        <Button
+          class="gap-2"
+          :disabled="!newFolderName.trim() || creatingFolder"
+          @click="createFolder"
+        >
+          <Loader2Icon v-if="creatingFolder" class="size-4 animate-spin" />
+          Create
+        </Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>

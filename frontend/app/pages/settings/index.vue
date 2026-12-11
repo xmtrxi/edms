@@ -4,7 +4,6 @@
   import { toast } from "vue-sonner";
 
   import ApiTokensPanel from "@/components/settings/ApiTokensPanel.vue";
-  import StorageSyncPanel from "@/components/settings/StorageSyncPanel.vue";
 
   definePageMeta({
     title: "Settings",
@@ -13,7 +12,6 @@
   });
   useHead({ title: "Settings" });
   const workspace = workspaceService();
-  const auth = useAuthStore();
   const preferences = reactive({
     email_notifications: true,
     workflow_digest: true,
@@ -99,6 +97,5 @@
       >
     </div>
     <ApiTokensPanel />
-    <StorageSyncPanel v-if="auth.isOrgAdmin && auth.meta?.mode !== 'saas'" />
   </div>
 </template>

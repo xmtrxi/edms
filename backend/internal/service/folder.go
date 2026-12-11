@@ -37,6 +37,8 @@ type FolderInput struct {
 	Description        string
 	Color              string
 	InheritPermissions bool
+	// StorageConnectionID picks the engine for new files; nil leaves it as is.
+	StorageConnectionID *string
 }
 
 // List returns the folders the user can view, with the number of documents
@@ -151,12 +153,16 @@ func (s *FolderService) Create(ctx context.Context, userID string, input FolderI
 	if err := s.ensureUniqueName(ctx, "", input.ParentID, input.Name); err != nil {
 		return nil, err
 	}
+	engineID, err := s.checkEngine(ctx, input.StorageConnectionID)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	folder, err := surrealdb.Create[database.Folder](ctx, s.DB, "folders", &database.Folder{
 		OrgID: orgOf(ctx), OwnerID: userID, ParentID: input.ParentID, AncestorIDs: ancestors, Depth: depth,
 		Name: input.Name, NormalizedName: strings.ToLower(input.Name), Description: input.Description,
 		Color: input.Color, InheritPermissions: input.InheritPermissions, PermissionVersion: 1,
-		CreatedBy: userID, CreatedAt: now, UpdatedAt: now,
+		StorageConnectionID: engineID, CreatedBy: userID, CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
 		return nil, err
@@ -185,11 +191,22 @@ func (s *FolderService) Update(ctx context.Context, userID, id string, input Fol
 			return nil, err
 		}
 	}
-	rid, _ := database.ParseRecordID(id)
-	if _, err := surrealdb.Merge[database.Folder](ctx, s.DB, rid, map[string]any{
+	changes := map[string]any{
 		"name": input.Name, "normalized_name": strings.ToLower(input.Name), "description": input.Description,
 		"color": input.Color, "inherit_permissions": input.InheritPermissions, "updated_at": time.Now().UTC(),
-	}); err != nil {
+	}
+	if input.StorageConnectionID != nil {
+		engineID, err := s.checkEngine(ctx, input.StorageConnectionID)
+		if err != nil {
+			return nil, err
+		}
+		changes["storage_connection_id"] = engineID
+		if engineID == "" {
+			changes["storage_connection_id"] = nil
+		}
+	}
+	rid, _ := database.ParseRecordID(id)
+	if _, err := surrealdb.Merge[database.Folder](ctx, s.DB, rid, changes); err != nil {
 		return nil, err
 	}
 	updated, err := s.Get(ctx, userID, id)
@@ -395,4 +412,17 @@ func (s *FolderService) parentDetails(ctx context.Context, userID, folderID, par
 	}
 	ancestors := append(append([]string{}, parent.AncestorIDs...), parentID)
 	return ancestors, parent.Depth + 1, nil
+}
+
+// checkEngine confirms a chosen storage engine belongs to the current
+// organization. Nil or empty means inherit from the parent or the default.
+func (s *FolderService) checkEngine(ctx context.Context, id *string) (string, error) {
+	if id == nil || *id == "" {
+		return "", nil
+	}
+	engine, err := (&StorageEngineService{db: s.DB}).Get(ctx, orgOf(ctx), *id)
+	if err != nil {
+		return "", err
+	}
+	return string(engine.ID), nil
 }

@@ -140,6 +140,7 @@ func (s *Server) registerRoutes(deps handler.Deps) {
 	handler.NewAIHandler(deps).RegisterRoutes(api)
 	handler.NewOperationsHandler(deps).RegisterRoutes(api)
 	handler.NewFoldersHandler(deps).RegisterRoutes(api)
+	handler.NewStorageHandler(deps).RegisterRoutes(api)
 	handler.NewDocumentsHandler(deps).RegisterRoutes(api)
 	handler.NewVersionsHandler(deps).RegisterRoutes(api)
 	handler.NewPDFToolsHandler(deps).RegisterRoutes(api)

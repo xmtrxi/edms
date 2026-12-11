@@ -61,7 +61,12 @@
     creating.value = true;
     const ok = await auth.createOrganization(newName.value.trim());
     creating.value = false;
-    if (!ok) toast.error(auth.error || "Could not create organization");
+    if (!ok) {
+      toast.error(auth.error || "Could not create organization");
+      return;
+    }
+    toast.success("Organization created");
+    await navigateTo({ path: "/admin/storage", query: { setup: "1" } });
   };
 
   const brand = useBrand();

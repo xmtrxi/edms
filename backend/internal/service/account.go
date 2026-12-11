@@ -13,6 +13,7 @@ import (
 	"github.com/surrealdb/surrealdb.go"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/xmtrxi/edms/internal/config"
 	"github.com/xmtrxi/edms/internal/database"
 )
 
@@ -355,10 +356,19 @@ func (s *AuthService) appURL(path, token string) string {
 }
 
 func (s *AuthService) encryptionKey() []byte {
-	if s.cfg.JWT.EncryptionKey != "" {
-		return []byte(s.cfg.JWT.EncryptionKey)
+	return secretKey(s.cfg)
+}
+
+// secretKey is the key that seals secrets stored in the database: the
+// configured encryption key, or the JWT secret when none is set.
+func secretKey(cfg config.Config) []byte {
+	if cfg.JWT.EncryptionKey != "" {
+		return []byte(cfg.JWT.EncryptionKey)
 	}
-	return s.jwtSecret()
+	if cfg.JWT.Secret == "" {
+		return []byte("edms-dev-secret-change-me")
+	}
+	return []byte(cfg.JWT.Secret)
 }
 
 func (s *AuthService) issuer() string {

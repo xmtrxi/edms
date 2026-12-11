@@ -247,6 +247,26 @@ type Config struct {
 	Scan            ScanConfig
 	PDFTools        PDFToolsConfig
 	EmailEvents     EmailEventsConfig
+	StorageEngines  StorageEnginesConfig
+}
+
+// StorageEnginesConfig controls the storage engines organizations can add.
+type StorageEnginesConfig struct {
+	// LocalRoots are the server directories a local engine may use. Local
+	// engines are refused when it is empty or in SaaS mode.
+	LocalRoots []string
+	// Google OAuth client for Google Drive engines. RedirectURL is this API's
+	// callback, e.g. https://edms.example.com/api/storage/google/callback.
+	GoogleClientID     string
+	GoogleClientSecret string
+	GoogleRedirectURL  string
+	// AppURL is where the browser returns after connecting an account.
+	AppURL string
+}
+
+// GoogleEnabled reports whether Google Drive engines can be connected.
+func (c StorageEnginesConfig) GoogleEnabled() bool {
+	return c.GoogleClientID != "" && c.GoogleClientSecret != "" && c.GoogleRedirectURL != ""
 }
 
 const defaultAppName = "Lumen DMS"
@@ -369,6 +389,13 @@ func Load(env string) Config {
 			LoginAttempts:      getEnvInt("LOGIN_MAX_ATTEMPTS", 10),
 			LoginWindow:        getEnvDuration("LOGIN_WINDOW", 15*time.Minute),
 			TrustProxy:         getEnvBool("TRUST_PROXY", false),
+		},
+		StorageEngines: StorageEnginesConfig{
+			LocalRoots:         splitList(getEnv("STORAGE_LOCAL_ROOTS")),
+			GoogleClientID:     getEnv("GOOGLE_CLIENT_ID"),
+			GoogleClientSecret: getEnv("GOOGLE_CLIENT_SECRET"),
+			GoogleRedirectURL:  getEnv("GOOGLE_REDIRECT_URL"),
+			AppURL:             strings.TrimRight(getEnvDefault("APP_URL", "http://localhost:3000"), "/"),
 		},
 		SMTP: SMTPConfig{Host: getEnv("SMTP_HOST"), Port: getEnvDefault("SMTP_PORT", "587"), Username: getEnv("SMTP_USERNAME"), Password: getEnv("SMTP_PASSWORD"), From: getEnv("SMTP_FROM"), AppURL: getEnvDefault("APP_URL", "http://localhost:3000"), AppName: appName()},
 		Search: SearchConfig{

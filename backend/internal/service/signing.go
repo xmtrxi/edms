@@ -72,7 +72,7 @@ func (s *SigningService) Complete(ctx context.Context, providerDocumentID, downl
 	if err := checkFile(ctx, s.db, temp, document.Name); err != nil {
 		return nil, err
 	}
-	path := VersionStoragePath(request.DocumentID, next, document.Name)
+	path := storage.OnSameEngine(document.StoragePath, VersionStoragePath(request.DocumentID, next, document.Name))
 	if err := s.storage.Upload(ctx, path, temp); err != nil {
 		return nil, fmt.Errorf("store completed document: %w", err)
 	}

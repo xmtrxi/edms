@@ -33,43 +33,46 @@ func NewProvider(ctx context.Context, cfg config.Config) (Provider, error) {
 	switch cfg.StorageProvider {
 	case "local":
 		return local.New(cfg.LocalStorage.Path), nil
-
 	case "s3":
-		awsConfig := aws.Config{
-			Region:      cfg.S3.Region,
-			Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(cfg.S3.AccessKeyID, cfg.S3.SecretAccessKey, "")),
-		}
-
-		client := s3.NewFromConfig(awsConfig, func(o *s3.Options) {
-			if cfg.S3.Endpoint != "" {
-				o.BaseEndpoint = aws.String(cfg.S3.Endpoint)
-				o.UsePathStyle = true
-			}
-		})
-
-		return s3prov.New(client, cfg.S3.Bucket), nil
-
+		return OpenS3(cfg.S3), nil
 	case "sharepoint":
-		cred, err := azidentity.NewClientSecretCredential(cfg.SharePoint.TenantID, cfg.SharePoint.ClientID, cfg.SharePoint.ClientSecret, nil)
-		if err != nil {
-			return nil, fmt.Errorf("sharepoint: failed to create credential: %w", err)
-		}
-
-		authProvider, err := auth.NewAzureIdentityAuthenticationProviderWithScopes(cred, []string{"https://graph.microsoft.com/.default"})
-		if err != nil {
-			return nil, fmt.Errorf("sharepoint: failed to create auth provider: %w", err)
-		}
-
-		adapter, err := msgraphsdkgo.NewGraphRequestAdapter(authProvider)
-		if err != nil {
-			return nil, fmt.Errorf("sharepoint: failed to create request adapter: %w", err)
-		}
-
-		client := msgraphsdkgo.NewGraphServiceClient(adapter)
-
-		return sharepoint.New(cfg.SharePoint.TenantID, cfg.SharePoint.SiteID, client), nil
-
+		return OpenSharePoint(cfg.SharePoint)
 	default:
 		return nil, fmt.Errorf("unsupported storage provider: %q (supported: local, s3, sharepoint)", cfg.StorageProvider)
 	}
 }
+
+// OpenS3 connects to an S3 or S3-compatible bucket.
+func OpenS3(cfg config.S3Config) Provider {
+	awsConfig := aws.Config{
+		Region:      cfg.Region,
+		Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretAccessKey, "")),
+	}
+	client := s3.NewFromConfig(awsConfig, func(o *s3.Options) {
+		if cfg.Endpoint != "" {
+			o.BaseEndpoint = aws.String(cfg.Endpoint)
+			o.UsePathStyle = true
+		}
+	})
+	return s3prov.New(client, cfg.Bucket)
+}
+
+// OpenSharePoint connects to a SharePoint site's document library through Microsoft Graph.
+func OpenSharePoint(cfg config.SharePointConfig) (Provider, error) {
+	cred, err := azidentity.NewClientSecretCredential(cfg.TenantID, cfg.ClientID, cfg.ClientSecret, nil)
+	if err != nil {
+		return nil, fmt.Errorf("sharepoint: failed to create credential: %w", err)
+	}
+	authProvider, err := auth.NewAzureIdentityAuthenticationProviderWithScopes(cred, []string{"https://graph.microsoft.com/.default"})
+	if err != nil {
+		return nil, fmt.Errorf("sharepoint: failed to create auth provider: %w", err)
+	}
+	adapter, err := msgraphsdkgo.NewGraphRequestAdapter(authProvider)
+	if err != nil {
+		return nil, fmt.Errorf("sharepoint: failed to create request adapter: %w", err)
+	}
+	return sharepoint.New(cfg.TenantID, cfg.SiteID, msgraphsdkgo.NewGraphServiceClient(adapter)), nil
+}
+
+// OpenLocal stores files in a directory on this server.
+func OpenLocal(path string) Provider { return local.New(path) }

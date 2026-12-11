@@ -189,6 +189,7 @@ func (s *VersionService) AddVersion(ctx context.Context, userID, documentID stri
 		_, key, _ := strings.Cut(doc.OrgID, ":")
 		path = filepath.ToSlash(filepath.Join("orgs", key, path))
 	}
+	path = storage.OnSameEngine(doc.StoragePath, path)
 	if err := checkFile(ctx, s.DB, temp, name); err != nil {
 		return nil, false, err
 	}
@@ -248,7 +249,7 @@ func (s *VersionService) Restore(ctx context.Context, ownerID, documentID, versi
 	if next < 2 {
 		next = 2
 	}
-	path := VersionStoragePath(documentID, next, base.FileName)
+	path := storage.OnSameEngine(doc.StoragePath, VersionStoragePath(documentID, next, base.FileName))
 	if err := s.storage.Upload(ctx, path, reader); err != nil {
 		return nil, err
 	}

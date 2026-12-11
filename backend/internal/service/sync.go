@@ -53,7 +53,7 @@ func (s *DocumentService) Sync(ctx context.Context, ownerID string, workers int,
 	worker := func() {
 		defer wg.Done()
 		for path := range jobs {
-			imported, importErr := s.importStorageFile(ctx, ownerID, path, dryRun)
+			imported, importErr := s.importStorageFile(ctx, ownerID, path, syncTarget{provider: s.storage.Name()}, dryRun)
 			mu.Lock()
 			switch {
 			case importErr != nil:
@@ -107,9 +107,17 @@ func (s *DocumentService) listStorageFiles(ctx context.Context) ([]string, error
 	return paths, nil
 }
 
-func (s *DocumentService) importStorageFile(ctx context.Context, ownerID, storagePath string, dryRun bool) (bool, error) {
+// syncTarget says where imported files go: a real folder chosen per file, or
+// (for the built-in storage) the legacy folder_path metadata.
+type syncTarget struct {
+	provider  string
+	engineID  string
+	folderFor func(ctx context.Context, storagePath string) (string, error)
+}
+
+func (s *DocumentService) importStorageFile(ctx context.Context, ownerID, storagePath string, target syncTarget, dryRun bool) (bool, error) {
 	storagePath = filepath.ToSlash(strings.TrimPrefix(filepath.Clean(storagePath), "/"))
-	if storagePath == "." || isGeneratedArtifact(storagePath) {
+	if storagePath == "." || isGeneratedArtifact(storagePath) || isManagedPath(storagePath) {
 		return false, nil
 	}
 
@@ -155,24 +163,30 @@ func (s *DocumentService) importStorageFile(ctx context.Context, ownerID, storag
 	now := time.Now().UTC()
 	name := filepath.Base(storagePath)
 	folderPath := folderPathForStoragePath(storagePath)
+	extra := map[string]any{"source": "storage_sync", "folder_path": folderPath}
+	folderID := ""
+	if target.folderFor != nil {
+		if folderID, err = target.folderFor(ctx, storagePath); err != nil {
+			return false, fmt.Errorf("create folder: %w", err)
+		}
+		extra = map[string]any{"source": "storage_sync", "storage_engine": target.engineID}
+	}
 	doc := &database.Document{
 		ID:                 database.RecordID(newDocumentID()),
 		OrgID:              orgOf(ctx),
 		InheritPermissions: true,
 		Sensitivity:        database.SensitivityInternal,
 		OwnerID:            ownerID,
+		FolderID:           folderID,
 		Name:               name,
 		OriginalName:       name,
 		MimeType:           mimeTypeForName(name),
 		Size:               size,
-		StorageProvider:    s.storage.Name(),
+		StorageProvider:    target.provider,
 		StoragePath:        storagePath,
 		Checksum:           checksum,
 		Status:             database.DocumentStatusUploaded,
-		Metadata: generatedMetadata(name, storagePath, checksum, map[string]any{
-			"source":      "storage_sync",
-			"folder_path": folderPath,
-		}),
+		Metadata:           generatedMetadata(name, storagePath, checksum, extra),
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -296,6 +310,31 @@ func isGeneratedArtifact(path string) bool {
 	}
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	return base == "archive" && strings.HasPrefix(cleaned, "documents/doc_")
+}
+
+// isManagedPath reports files the app keeps beside its documents (versions,
+// previews, working copies), which a sync must never import as documents.
+// An untracked original is still importable, so files can be recovered.
+func isManagedPath(storagePath string) bool {
+	_, inner, _ := strings.Cut(storagePath, "sc/")
+	if !strings.HasPrefix(storagePath, "sc/") {
+		inner = storagePath
+	} else if _, rest, ok := strings.Cut(inner, "/"); ok {
+		inner = rest
+	}
+	for _, prefix := range []string{"m365-working/", "esign/"} {
+		if strings.HasPrefix(inner, prefix) {
+			return true
+		}
+	}
+	parts := strings.Split(inner, "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if parts[i] == "documents" && strings.HasPrefix(parts[i+1], "doc_") {
+			rest := parts[i+2:]
+			return len(rest) != 1 || !strings.HasPrefix(rest[0], "original.")
+		}
+	}
+	return false
 }
 
 func folderPathForStoragePath(storagePath string) string {

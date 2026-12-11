@@ -16,6 +16,8 @@ type ManagedFolderResponse struct {
 	Color              string   `json:"color,omitempty"`
 	InheritPermissions bool     `json:"inherit_permissions"`
 	DocumentCount      int      `json:"document_count"`
+	// StorageConnectionID is the folder's own storage engine, if it set one.
+	StorageConnectionID string `json:"storage_connection_id,omitempty"`
 	// CanManage and CanUpload describe what the signed-in user may do here.
 	CanManage bool      `json:"can_manage"`
 	CanUpload bool      `json:"can_upload"`
@@ -28,16 +30,17 @@ func NewManagedFolderResponse(folder *database.Folder, documentCount int) Manage
 		return ManagedFolderResponse{}
 	}
 	return ManagedFolderResponse{
-		ID:                 string(folder.ID),
-		ParentID:           folder.ParentID,
-		AncestorIDs:        folder.AncestorIDs,
-		Depth:              folder.Depth,
-		Name:               folder.Name,
-		Description:        folder.Description,
-		Color:              folder.Color,
-		InheritPermissions: folder.InheritPermissions,
-		DocumentCount:      documentCount,
-		CreatedAt:          folder.CreatedAt,
-		UpdatedAt:          folder.UpdatedAt,
+		ID:                  string(folder.ID),
+		ParentID:            folder.ParentID,
+		AncestorIDs:         folder.AncestorIDs,
+		Depth:               folder.Depth,
+		Name:                folder.Name,
+		Description:         folder.Description,
+		Color:               folder.Color,
+		InheritPermissions:  folder.InheritPermissions,
+		StorageConnectionID: folder.StorageConnectionID,
+		DocumentCount:       documentCount,
+		CreatedAt:           folder.CreatedAt,
+		UpdatedAt:           folder.UpdatedAt,
 	}
 }

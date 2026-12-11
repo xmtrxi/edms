@@ -40,6 +40,8 @@ type folderRequest struct {
 	Description        string `json:"description"`
 	Color              string `json:"color"`
 	InheritPermissions *bool  `json:"inherit_permissions"`
+	// StorageConnectionID is nil when unchanged and "" for inherit/default.
+	StorageConnectionID *string `json:"storage_connection_id"`
 }
 
 func folderInput(request folderRequest) service.FolderInput {
@@ -47,13 +49,13 @@ func folderInput(request folderRequest) service.FolderInput {
 	if request.InheritPermissions != nil {
 		inherit = *request.InheritPermissions
 	}
-	return service.FolderInput{Name: request.Name, ParentID: request.ParentID, Description: request.Description, Color: request.Color, InheritPermissions: inherit}
+	return service.FolderInput{Name: request.Name, ParentID: request.ParentID, Description: request.Description, Color: request.Color, InheritPermissions: inherit, StorageConnectionID: request.StorageConnectionID}
 }
 func (h *FoldersHandler) list(c *echo.Context) error {
 	user := middleware.CurrentUser(c)
 	folders, err := h.folders.List(c.Request().Context(), string(user.ID))
 	if err != nil {
-		return respondError(c, 500, "failed to list folders")
+		return serverError(c, err, "failed to list folders")
 	}
 	return respondJSON(c, 200, dto.List(folders, int64(len(folders)), 1, len(folders)))
 }

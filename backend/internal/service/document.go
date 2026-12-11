@@ -167,7 +167,17 @@ func (s *DocumentService) Upload(ctx context.Context, in UploadInput) (*database
 
 	docID := newDocumentID()
 	now := time.Now().UTC()
-	storagePath := OrgDocumentStoragePath(in.OrgID, docID, in.Name)
+	engines := NewStorageEngineService(s.DB, s.cfg)
+	engineID := engines.EngineForFolder(ctx, in.OrgID, in.FolderID)
+	storagePath := storage.EnginePath(engineID, OrgDocumentStoragePath(in.OrgID, docID, in.Name))
+	storageKind := s.cfg.StorageProvider
+	if engineID != "" {
+		engine, err := engines.Get(ctx, in.OrgID, engineID)
+		if err != nil {
+			return nil, false, fmt.Errorf("storage for this folder: %w", err)
+		}
+		storageKind = engine.Kind
+	}
 	sensitivity := in.Access.Sensitivity
 	if !database.IsSensitivity(sensitivity) {
 		sensitivity = database.SensitivityInternal
@@ -185,7 +195,7 @@ func (s *DocumentService) Upload(ctx context.Context, in UploadInput) (*database
 		OriginalName:       in.Name,
 		MimeType:           in.MimeType,
 		Size:               size,
-		StorageProvider:    s.cfg.StorageProvider,
+		StorageProvider:    storageKind,
 		StoragePath:        storagePath,
 		Checksum:           checksum,
 		Status:             database.DocumentStatusUploaded,

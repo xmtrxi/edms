@@ -2,6 +2,7 @@
   import { FolderPlusIcon, SaveIcon, Trash2Icon } from "@lucide/vue";
 
   import FolderPermissionEditor from "@/components/folders/FolderPermissionEditor.vue";
+  import StoragePicker from "@/components/storage/StoragePicker.vue";
   import { Button } from "@/components/ui/button";
   import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
   import { Input } from "@/components/ui/input";
@@ -37,6 +38,7 @@
     description: "",
     color: "#6366f1",
     inherit_permissions: true,
+    storage_connection_id: "",
   });
   const ROOT_FOLDER = "__root__";
   const parentChoice = shallowRef(ROOT_FOLDER);
@@ -49,6 +51,7 @@
       draft.description = folder?.description ?? "";
       draft.color = folder?.color || "#6366f1";
       draft.inherit_permissions = folder?.inherit_permissions ?? true;
+      draft.storage_connection_id = folder?.storage_connection_id ?? "";
     },
     { immediate: true },
   );
@@ -136,6 +139,20 @@
           v-model="draft.description"
           placeholder="What belongs in this folder?"
         />
+      </Field>
+
+      <Field>
+        <StoragePicker
+          v-model="draft.storage_connection_id"
+          :inside="
+            parentChoice === ROOT_FOLDER
+              ? undefined
+              : folders.find((item) => item.id === parentChoice)?.name
+          "
+        />
+        <FieldDescription v-if="!isNew"
+          >Applies to files added from now on. Existing files stay where they are.</FieldDescription
+        >
       </Field>
 
       <Field class="border-border flex-row items-center justify-between border-y py-4">

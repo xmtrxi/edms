@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import {
+    BotIcon,
     LayoutDashboardIcon,
     FileTextIcon,
     Share2Icon,
@@ -22,6 +23,7 @@
     SignatureIcon,
     ZapIcon,
     ArchiveRestoreIcon,
+    HardDriveIcon,
   } from "@lucide/vue";
   import { onMounted, shallowRef } from "vue";
   import { useRoute } from "vue-router";
@@ -74,6 +76,8 @@
 
   const admin = ref<NavItem[]>([
     { title: "Folders", url: "/admin/folders", icon: FolderOpenIcon },
+    { title: "Storage", url: "/admin/storage", icon: HardDriveIcon },
+    { title: "AI", url: "/admin/ai", icon: BotIcon },
     { title: "Teams & access", url: "/admin/access", icon: ShieldCheckIcon },
     { title: "Automation", url: "/admin/automation", icon: ZapIcon },
     { title: "Retention", url: "/admin/retention", icon: ArchiveRestoreIcon },

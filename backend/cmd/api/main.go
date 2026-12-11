@@ -86,11 +86,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	provider, err := storage.NewProvider(ctx, cfg)
+	defaultStorage, err := storage.NewProvider(ctx, cfg)
 	if err != nil {
 		logger.Error("create storage provider", "error", err)
 		os.Exit(1)
 	}
+	var provider storage.Provider = storage.NewRouter(defaultStorage, service.NewStorageEngineService(db.Client(), cfg).Provider)
 
 	var cacheClient *cache.Cache
 	if cfg.Cache.URL != "" {
@@ -192,6 +193,7 @@ func main() {
 		service.NewRetentionService(cfg, db.Client(), provider, logger),
 		claim, logger,
 	)
+	maintenance.Add("sync storage engines", service.NewStorageEngineService(db.Client(), cfg).AutoSync(backgroundDocs))
 	maintenance.Add("purge sessions", service.NewSessionService(db.Client(), cfg.JWT.SessionTTL).Purge)
 	maintenance.Add("purge notifications", notificationSvc.Purge)
 	maintenance.Add("send workflow digests", notificationSvc.SendDigests)
