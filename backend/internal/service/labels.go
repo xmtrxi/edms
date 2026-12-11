@@ -133,6 +133,7 @@ func (s *LabelService) Process(ctx context.Context, documentID string) error {
 	if err != nil || doc == nil || doc.ID == "" {
 		return ErrDocumentNotFound
 	}
+	ctx = WithAIOrg(ctx, doc.OrgID)
 	text := s.text(ctx, documentID)
 	if strings.TrimSpace(text) == "" {
 		return nil

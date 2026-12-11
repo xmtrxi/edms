@@ -11,6 +11,7 @@ import (
 	applicationai "github.com/xmtrxi/edms/internal/ai"
 	"github.com/xmtrxi/edms/internal/config"
 	"github.com/xmtrxi/edms/internal/database"
+	"github.com/xmtrxi/edms/internal/storage"
 )
 
 type AIInput struct {
@@ -21,7 +22,9 @@ type AIInput struct {
 type AIService struct {
 	db       *surrealdb.DB
 	provider applicationai.Provider
+	settings *AISettingsService
 	search   *SearchService
+	storage  storage.Provider
 }
 
 // NewAIProvider returns the configured model adapter, or one that reports
@@ -33,8 +36,25 @@ func NewAIProvider(cfg config.AIConfig) applicationai.Provider {
 	return applicationai.DisabledProvider{}
 }
 
-func NewAIService(db *surrealdb.DB, cfg config.AIConfig) *AIService {
-	return &AIService{db: db, provider: NewAIProvider(cfg)}
+// NewOrgAIProvider returns a provider that uses each call's organization's own
+// AI settings and falls back to the installation's.
+func NewOrgAIProvider(db *surrealdb.DB, cfg config.Config) applicationai.Provider {
+	return NewAISettingsService(db, cfg).Provider()
+}
+
+func NewAIService(db *surrealdb.DB, cfg config.Config) *AIService {
+	settings := NewAISettingsService(db, cfg)
+	return &AIService{db: db, provider: settings.Provider(), settings: settings}
+}
+
+// Status reports whether AI is available in the organization.
+func (s *AIService) Status(ctx context.Context, orgID string) AIStatus {
+	return s.settings.Status(ctx, orgID)
+}
+
+// Settings returns the service that stores organizations' AI providers.
+func (s *AIService) Settings() *AISettingsService {
+	return s.settings
 }
 
 // WithSearch lets the assistant retrieve passages for answers.

@@ -132,6 +132,11 @@ func (p *HTTPCompatibleProvider) post(ctx context.Context, path string, payload 
 	return json.NewDecoder(response.Body).Decode(output)
 }
 
+// StripCodeFence removes a Markdown code fence that models often wrap JSON in.
+func StripCodeFence(answer string) string {
+	return stripCodeFence(answer)
+}
+
 // stripCodeFence removes a Markdown code fence such as ```json ... ``` or
 // ``` ... ``` that models often wrap JSON in.
 func stripCodeFence(answer string) string {

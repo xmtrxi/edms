@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
 	applicationai "github.com/xmtrxi/edms/internal/ai"
+	"github.com/xmtrxi/edms/internal/database"
 	"github.com/xmtrxi/edms/internal/middleware"
 	"github.com/xmtrxi/edms/internal/service"
 )
@@ -23,26 +25,35 @@ var mcpProtocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
 // server-initiated streams). Agents authenticate with a personal access token
 // that has the mcp scope and act with that account's access.
 type MCPHandler struct {
-	auth    *service.AuthService
-	docs    *service.DocumentService
-	folders *service.FolderService
-	search  *service.SearchService
-	ai      *service.AIService
-	product string
-	version string
+	auth       *service.AuthService
+	docs       *service.DocumentService
+	folders    *service.FolderService
+	search     *service.SearchService
+	ai         *service.AIService
+	versions   *service.VersionService
+	categories *service.CategoryService
+	comments   *service.CommentService
+	workspace  *service.WorkspaceService
+	product    string
+	version    string
 }
 
 func NewMCPHandler(deps Deps) *MCPHandler {
 	db := deps.Client()
 	search := service.NewSearchService(db, deps.Storage, deps.Search, deps.Logger)
+	docs := service.NewDocumentService(deps.Cfg, db, deps.Storage, deps.Queue, deps.Search, deps.Logger)
 	return &MCPHandler{
-		auth:    service.NewAuthService(deps.Cfg, db, deps.Logger),
-		docs:    service.NewDocumentService(deps.Cfg, db, deps.Storage, deps.Queue, deps.Search, deps.Logger),
-		folders: service.NewFolderService(db),
-		search:  search,
-		ai:      service.NewAIService(db, deps.Cfg.AI).WithSearch(search),
-		product: deps.Cfg.App.Name,
-		version: deps.Cfg.App.Version,
+		auth:       service.NewAuthService(deps.Cfg, db, deps.Logger),
+		docs:       docs,
+		folders:    service.NewFolderService(db),
+		search:     search,
+		versions:   service.NewVersionService(db, deps.Storage, docs),
+		categories: service.NewCategoryService(db),
+		comments:   service.NewCommentService(db, docs),
+		workspace:  service.NewWorkspaceService(db, deps.Cfg, deps.Storage),
+		ai:         service.NewAIService(db, deps.Cfg).WithSearch(search).WithStorage(deps.Storage),
+		product:    deps.Cfg.App.Name,
+		version:    deps.Cfg.App.Version,
 	}
 }
 
@@ -104,11 +115,18 @@ func (h *MCPHandler) dispatch(c *echo.Context, req rpcRequest) (any, *rpcError) 
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "edms", "title": h.product, "version": h.version},
-			"instructions": "Search, read and answer questions from the documents this account can open. " +
+			"instructions": "Search, read, summarize and answer questions from the documents this account can open. " +
+				"Start with search_documents or list_recent_documents, then read_document or summarize_document. " +
 				"Cite document names when you use their content. Sharing and deleting are not available to agents.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
+	case "resources/list":
+		return map[string]any{"resources": []any{}}, nil
+	case "resources/templates/list":
+		return map[string]any{"resourceTemplates": []any{}}, nil
+	case "prompts/list":
+		return map[string]any{"prompts": []any{}}, nil
 	case "tools/list":
 		return map[string]any{"tools": mcpTools()}, nil
 	case "tools/call":
@@ -145,9 +163,71 @@ func str(description string) map[string]any {
 	return map[string]any{"type": "string", "description": description}
 }
 
+func integer(description string, minimum, maximum int) map[string]any {
+	return map[string]any{"type": "integer", "minimum": minimum, "maximum": maximum, "description": description}
+}
+
+// mcpWriteTools are the tools that change data and need a token with write scope.
+var mcpWriteTools = map[string]bool{"create_text_document": true, "move_document": true, "add_comment": true}
+
 func mcpTools() []map[string]any {
 	readOnly := map[string]any{"readOnlyHint": true, "openWorldHint": false}
 	return []map[string]any{
+		{
+			"name": "list_recent_documents", "title": "Recent documents",
+			"description": "List the documents this account can open, most recently changed first.",
+			"inputSchema": schema(map[string]any{
+				"days":  integer("Only documents changed in the last N days (default: no limit)", 1, 365),
+				"limit": integer("Maximum results (default 20)", 1, 100),
+			}),
+			"annotations": readOnly,
+		},
+		{
+			"name": "get_document_details", "title": "Document details",
+			"description": "Return a document's metadata, category, AI summary and version history, without its text.",
+			"inputSchema": schema(map[string]any{"document_id": str("Document id")}, "document_id"),
+			"annotations": readOnly,
+		},
+		{
+			"name": "summarize_document", "title": "Summarize a document",
+			"description": "Summarize one document: key points, decisions, dates, owners and next actions. Uses the stored summary when one exists unless refresh is true.",
+			"inputSchema": schema(map[string]any{
+				"document_id": str("Document id"),
+				"refresh":     map[string]any{"type": "boolean", "description": "Generate a new summary even if one is stored"},
+			}, "document_id"),
+			"annotations": readOnly,
+		},
+		{
+			"name": "list_categories", "title": "List categories",
+			"description": "List the document categories in this organization with how many documents each holds.",
+			"inputSchema": schema(map[string]any{}),
+			"annotations": readOnly,
+		},
+		{
+			"name": "list_comments", "title": "List comments",
+			"description": "List the comment threads on a document.",
+			"inputSchema": schema(map[string]any{"document_id": str("Document id")}, "document_id"),
+			"annotations": readOnly,
+		},
+		{
+			"name": "list_workflows", "title": "List workflows",
+			"description": "List review and approval workflows this account started or is assigned to, newest first.",
+			"inputSchema": schema(map[string]any{
+				"status": str("Only workflows with this status, e.g. pending, in_progress, approved, rejected"),
+				"limit":  integer("Maximum results (default 20)", 1, 100),
+			}),
+			"annotations": readOnly,
+		},
+		{
+			"name": "add_comment", "title": "Comment on a document",
+			"description": "Add a comment to a document, or reply to a comment. Needs a token with write scope.",
+			"inputSchema": schema(map[string]any{
+				"document_id": str("Document id"),
+				"body":        str("Comment text"),
+				"parent_id":   str("Comment id to reply to"),
+			}, "document_id", "body"),
+			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
 		{
 			"name": "search_documents", "title": "Search documents",
 			"description": "Full-text search over documents this account can open. Returns names, ids and matching snippets.",
@@ -207,8 +287,7 @@ func mcpTools() []map[string]any {
 func (h *MCPHandler) call(c *echo.Context, name string, raw json.RawMessage) (string, error) {
 	ctx := c.Request().Context()
 	user := actor(c)
-	writes := map[string]bool{"create_text_document": true, "move_document": true}
-	if writes[name] && !service.HasScope(middleware.CurrentAPIToken(c), service.ScopeWrite) {
+	if mcpWriteTools[name] && !service.HasScope(middleware.CurrentAPIToken(c), service.ScopeWrite) {
 		return "", fmt.Errorf("this token is read-only; ask for a token with write scope")
 	}
 	decode := func(target any) error {
@@ -287,7 +366,7 @@ func (h *MCPHandler) call(c *echo.Context, name string, raw json.RawMessage) (st
 		}
 		doc, extraction, err := h.docs.GetFullOCR(ctx, user, args.DocumentID)
 		if err != nil {
-			return "", fmt.Errorf("document not found or not shared with this account")
+			return "", errDocumentHidden
 		}
 		text := ""
 		if extraction != nil {
@@ -355,9 +434,181 @@ func (h *MCPHandler) call(c *echo.Context, name string, raw json.RawMessage) (st
 			return "", fmt.Errorf("could not move the document: %w", err)
 		}
 		return toJSON(map[string]any{"id": string(doc.ID), "folder_id": doc.FolderID})
+	case "list_recent_documents":
+		var args struct {
+			Days  int `json:"days"`
+			Limit int `json:"limit"`
+		}
+		if err := decode(&args); err != nil {
+			return "", err
+		}
+		if args.Limit <= 0 || args.Limit > 100 {
+			args.Limit = 20
+		}
+		in := service.SearchInput{OwnerID: user, Sort: service.SortRecent, Page: 1, PageSize: args.Limit}
+		if args.Days > 0 {
+			in.UpdatedSince = time.Now().UTC().AddDate(0, 0, -args.Days)
+		}
+		result, err := h.search.Search(ctx, in)
+		if err != nil {
+			return "", err
+		}
+		items := []map[string]any{}
+		for _, item := range result.Items {
+			items = append(items, map[string]any{
+				"id": string(item.Document.ID), "name": item.Document.Name, "folder_id": item.Document.FolderID,
+				"mime_type": item.Document.MimeType, "status": item.Document.Status, "updated_at": item.Document.UpdatedAt,
+			})
+		}
+		return toJSON(map[string]any{"total": result.Total, "documents": items})
+	case "get_document_details":
+		var args struct {
+			DocumentID string `json:"document_id"`
+		}
+		if err := decode(&args); err != nil {
+			return "", err
+		}
+		doc, err := h.docs.GetFor(ctx, user, "view", args.DocumentID)
+		if err != nil {
+			return "", errDocumentHidden
+		}
+		id := string(doc.ID)
+		details := map[string]any{
+			"id": id, "name": doc.Name, "mime_type": doc.MimeType, "size": doc.Size, "status": doc.Status,
+			"folder_id": doc.FolderID, "sensitivity": doc.Sensitivity, "version_count": doc.VersionCount,
+			"created_at": doc.CreatedAt, "updated_at": doc.UpdatedAt, "metadata": doc.Metadata,
+		}
+		if categories, err := h.categories.CategoriesForDocuments(ctx, []string{id}); err == nil {
+			if category, ok := categories[id]; ok {
+				details["category"] = map[string]any{"id": category.ID, "name": category.Name}
+			}
+		}
+		if versions, err := h.versions.List(ctx, user, id); err == nil {
+			history := []map[string]any{}
+			for _, version := range versions {
+				history = append(history, map[string]any{
+					"version": version.Version, "source": version.Source, "summary": version.ChangeSummary,
+					"created_at": version.CreatedAt,
+				})
+			}
+			details["versions"] = history
+		}
+		return toJSON(details)
+	case "summarize_document":
+		var args struct {
+			DocumentID string `json:"document_id"`
+			Refresh    bool   `json:"refresh"`
+		}
+		if err := decode(&args); err != nil {
+			return "", err
+		}
+		doc, err := h.docs.GetFor(ctx, user, "view", args.DocumentID)
+		if err != nil {
+			return "", errDocumentHidden
+		}
+		var summary *service.DocumentSummary
+		if !args.Refresh {
+			if summary, err = h.ai.DocumentSummary(ctx, user, string(doc.ID)); err != nil {
+				return "", err
+			}
+		}
+		stored := summary != nil
+		if !stored {
+			summary, err = h.ai.SummarizeDocument(ctx, user, string(doc.ID))
+		}
+		if errors.Is(err, applicationai.ErrDisabled) {
+			return "", fmt.Errorf("AI summaries are not configured; use read_document and summarize the text yourself")
+		}
+		if err != nil {
+			return "", err
+		}
+		return toJSON(map[string]any{
+			"id": string(doc.ID), "name": doc.Name, "stored": stored, "partial": summary.Partial,
+			"generated_at": summary.GeneratedAt, "summary": summary.Insight,
+		})
+	case "list_categories":
+		categories, err := h.categories.List(ctx, user)
+		if err != nil {
+			return "", err
+		}
+		items := []map[string]any{}
+		for _, category := range categories {
+			items = append(items, map[string]any{
+				"id": category.ID, "name": category.Name, "description": category.Description,
+				"parent_id": category.ParentID, "documents": category.DocumentCount,
+			})
+		}
+		return toJSON(map[string]any{"categories": items})
+	case "list_comments":
+		var args struct {
+			DocumentID string `json:"document_id"`
+		}
+		if err := decode(&args); err != nil {
+			return "", err
+		}
+		comments, err := h.comments.List(ctx, user, args.DocumentID)
+		if err != nil {
+			return "", errDocumentHidden
+		}
+		return toJSON(map[string]any{"comments": comments})
+	case "list_workflows":
+		var args struct {
+			Status string `json:"status"`
+			Limit  int    `json:"limit"`
+		}
+		if err := decode(&args); err != nil {
+			return "", err
+		}
+		if args.Limit <= 0 || args.Limit > 100 {
+			args.Limit = 20
+		}
+		workflows, err := h.workspace.Workflows(ctx, user)
+		if err != nil {
+			return "", err
+		}
+		slices.SortFunc(workflows, func(a, b database.WorkflowRequest) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+		items := []map[string]any{}
+		for i := range workflows {
+			workflow := &workflows[i]
+			if args.Status != "" && !strings.EqualFold(workflow.Status, args.Status) {
+				continue
+			}
+			item := map[string]any{
+				"id": string(workflow.ID), "title": workflow.Title, "document_id": workflow.DocumentID,
+				"status": workflow.Status, "priority": workflow.Priority, "current_step": workflow.CurrentStep,
+				"started_by_me": workflow.CreatedBy == user, "updated_at": workflow.UpdatedAt,
+			}
+			if !workflow.DueAt.IsZero() {
+				item["due_at"] = workflow.DueAt
+			}
+			items = append(items, item)
+			if len(items) == args.Limit {
+				break
+			}
+		}
+		return toJSON(map[string]any{"workflows": items})
+	case "add_comment":
+		var args struct {
+			DocumentID string `json:"document_id"`
+			Body       string `json:"body"`
+			ParentID   string `json:"parent_id"`
+		}
+		if err := decode(&args); err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(args.Body) == "" {
+			return "", fmt.Errorf("the comment is empty")
+		}
+		comment, err := h.comments.Create(ctx, user, args.DocumentID, service.CommentInput{Body: args.Body, ParentID: args.ParentID})
+		if err != nil {
+			return "", fmt.Errorf("could not add the comment: %w", err)
+		}
+		return toJSON(map[string]any{"id": comment.ID, "document_id": comment.DocumentID})
 	}
 	return "", unknownToolError{name: name}
 }
+
+var errDocumentHidden = errors.New("document not found or not shared with this account")
 
 func toJSON(value any) (string, error) {
 	payload, err := json.MarshalIndent(value, "", "  ")
