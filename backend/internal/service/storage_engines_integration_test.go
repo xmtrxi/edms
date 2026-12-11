@@ -116,4 +116,3 @@ func TestFolderStorageEngineReceivesUploads(t *testing.T) {
 		t.Fatalf("expected Contracts/2024 subfolders, got %v", byName)
 	}
 }
-

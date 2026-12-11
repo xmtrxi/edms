@@ -187,8 +187,8 @@ func (s *DocumentService) importStorageFile(ctx context.Context, ownerID, storag
 		Checksum:           checksum,
 		Status:             database.DocumentStatusUploaded,
 		Metadata:           generatedMetadata(name, storagePath, checksum, extra),
-		CreatedAt: now,
-		UpdatedAt: now,
+		CreatedAt:          now,
+		UpdatedAt:          now,
 	}
 	created, err := surrealdb.Create[database.Document](ctx, s.DB, "documents", documentRecord(doc))
 	if err != nil {
