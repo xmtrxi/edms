@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,6 +51,28 @@ func NewPDFService(db *surrealdb.DB, client *pdftools.Client, docs *DocumentServ
 
 func (s *PDFService) Enabled() bool { return s.client != nil }
 
+// canConvertOffice reports whether Office files can be turned into PDFs,
+// which every conversion of an Office file starts from.
+func (s *PDFService) canConvertOffice() bool { return s.previews != nil && s.previews.office != nil }
+
+// ConvertTargets lists the formats doc can be converted to on this installation.
+func (s *PDFService) ConvertTargets(doc *database.Document) []string {
+	kind, viaOffice := PreviewKind(doc.MimeType, doc.Name)
+	if kind != PreviewPDF || (viaOffice && !s.canConvertOffice()) {
+		return []string{}
+	}
+	source := strings.TrimPrefix(strings.ToLower(path.Ext(doc.Name)), ".")
+	targets := []string{}
+	for _, key := range pdftools.TargetOrder {
+		target := pdftools.ConvertTargets[key]
+		if target.Ext == source || (target.NeedsServer() && !s.Enabled()) {
+			continue
+		}
+		targets = append(targets, key)
+	}
+	return targets
+}
+
 // PDFJobInput asks for one tool run.
 type PDFJobInput struct {
 	Operation   string           `json:"operation"`
@@ -63,14 +86,15 @@ type PDFJobInput struct {
 
 // Create checks access and queues the job.
 func (s *PDFService) Create(ctx context.Context, userID string, in PDFJobInput) (*database.PDFJob, error) {
-	if !s.Enabled() {
-		return nil, ErrPDFToolsDisabled
-	}
 	if !pdftools.IsOperation(in.Operation) {
 		return nil, fmt.Errorf("unknown PDF tool %q", in.Operation)
 	}
 	if err := in.Options.Validate(in.Operation, len(in.DocumentIDs)); err != nil {
 		return nil, err
+	}
+	convert := in.Operation == pdftools.OpConvert
+	if !s.Enabled() && (!convert || pdftools.ConvertTargets[in.Options.Target].NeedsServer()) {
+		return nil, ErrPDFToolsDisabled
 	}
 	key := strings.TrimSpace(in.IdempotencyKey)
 	if len(key) > 100 {
@@ -87,7 +111,7 @@ func (s *PDFService) Create(ctx context.Context, userID string, in PDFJobInput) 
 	}
 
 	capability := "create_version"
-	if in.Operation == pdftools.OpMerge {
+	if in.Operation == pdftools.OpMerge || convert {
 		capability = "view"
 	}
 	var first *database.Document
@@ -103,7 +127,19 @@ func (s *PDFService) Create(ctx context.Context, userID string, in PDFJobInput) 
 			first = doc
 		}
 	}
+	if convert && !slices.Contains(s.ConvertTargets(first), in.Options.Target) {
+		return nil, fmt.Errorf("%s can't be converted to %s here", first.Name, strings.ToUpper(in.Options.Target))
+	}
 	folderID, name := "", ""
+	if convert {
+		folderID = first.FolderID
+		if folderID != "" {
+			if err := s.docs.access.RequireFolder(ctx, userID, "upload", folderID); err != nil {
+				return nil, err
+			}
+		}
+		name = strings.TrimSuffix(first.Name, path.Ext(first.Name)) + "." + pdftools.ConvertTargets[in.Options.Target].Ext
+	}
 	if in.Operation == pdftools.OpMerge {
 		folderID = first.FolderID
 		if folderID != "" {
@@ -218,6 +254,10 @@ func (s *PDFService) run(ctx context.Context, job *database.PDFJob) error {
 		if err != nil {
 			return fmt.Errorf("prepare %s: %w", doc.Name, err)
 		}
+		if rendition.Kind != PreviewPDF {
+			_ = rendition.Body.Close()
+			return fmt.Errorf("%w: %s couldn't be converted to PDF: %s", asynq.SkipRetry, doc.Name, rendition.Fallback)
+		}
 		body, err := io.ReadAll(io.LimitReader(rendition.Body, maxPDFInput+1))
 		_ = rendition.Body.Close()
 		if err != nil {
@@ -227,6 +267,9 @@ func (s *PDFService) run(ctx context.Context, job *database.PDFJob) error {
 			return fmt.Errorf("%w: %s is too large for PDF tools", asynq.SkipRetry, doc.Name)
 		}
 		inputs = append(inputs, pdftools.Input{Name: doc.Name, Body: bytes.NewReader(body)})
+	}
+	if job.Operation == pdftools.OpConvert {
+		return s.finishConversion(ctx, job, first, inputs[0].Body, opts)
 	}
 	out, err := s.client.Run(ctx, job.Operation, inputs, opts)
 	if err != nil {

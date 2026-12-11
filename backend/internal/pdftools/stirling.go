@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -20,12 +21,70 @@ const (
 	OpRotate      = "rotate"
 	OpWatermark   = "watermark"
 	OpPageNumbers = "page_numbers"
+	OpConvert     = "convert"
 )
+
+// ConvertTarget is one format a document can be converted to.
+type ConvertTarget struct {
+	Ext      string
+	MimeType string
+	// endpoint and format are the Stirling-PDF route and outputFormat; an
+	// empty endpoint means the PDF rendition itself is the result.
+	endpoint string
+	format   string
+}
+
+// ConvertTargets are the formats offered by "Convert to…". Every conversion
+// starts from the document's PDF rendition.
+var ConvertTargets = map[string]ConvertTarget{
+	"pdf":  {Ext: "pdf", MimeType: "application/pdf"},
+	"docx": {Ext: "docx", MimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", endpoint: "/api/v1/convert/pdf/word", format: "docx"},
+	"odt":  {Ext: "odt", MimeType: "application/vnd.oasis.opendocument.text", endpoint: "/api/v1/convert/pdf/word", format: "odt"},
+	"pptx": {Ext: "pptx", MimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", endpoint: "/api/v1/convert/pdf/presentation", format: "pptx"},
+	"txt":  {Ext: "txt", MimeType: "text/plain", endpoint: "/api/v1/convert/pdf/text", format: "txt"},
+	"rtf":  {Ext: "rtf", MimeType: "application/rtf", endpoint: "/api/v1/convert/pdf/text", format: "rtf"},
+	"md":   {Ext: "md", MimeType: "text/markdown", endpoint: "/api/v1/convert/pdf/markdown"},
+}
+
+// TargetOrder lists conversion targets in the order the interface shows them.
+var TargetOrder = []string{"pdf", "docx", "odt", "pptx", "txt", "rtf", "md"}
+
+// NeedsServer reports whether converting to target calls Stirling-PDF.
+func (t ConvertTarget) NeedsServer() bool { return t.endpoint != "" }
+
+// CheckOutput confirms a conversion returned one file of the expected kind.
+func CheckOutput(target string, out []byte) error {
+	zip := bytes.HasPrefix(out, []byte("PK\x03\x04"))
+	switch target {
+	case "pdf":
+		if !bytes.HasPrefix(out, []byte("%PDF-")) {
+			return fmt.Errorf("the converter returned something other than a PDF")
+		}
+	case "docx", "odt", "pptx":
+		if !zip {
+			return fmt.Errorf("the converter returned something other than a %s file", strings.ToUpper(target))
+		}
+	case "rtf":
+		if !bytes.HasPrefix(bytes.TrimLeft(out, "\ufeff \t\r\n"), []byte("{\\rtf")) {
+			return fmt.Errorf("the converter returned something other than an RTF file")
+		}
+	case "txt", "md":
+		if zip {
+			return fmt.Errorf("the converter returned a bundle of files instead of one %s file", strings.ToUpper(target))
+		}
+	default:
+		return fmt.Errorf("unknown conversion target %q", target)
+	}
+	if len(out) == 0 {
+		return fmt.Errorf("the converter returned an empty file")
+	}
+	return nil
+}
 
 // IsOperation reports whether op is supported.
 func IsOperation(op string) bool {
 	switch op {
-	case OpMerge, OpCompress, OpRotate, OpWatermark, OpPageNumbers:
+	case OpMerge, OpCompress, OpRotate, OpWatermark, OpPageNumbers, OpConvert:
 		return true
 	}
 	return false
@@ -49,6 +108,8 @@ type Options struct {
 	Opacity float64 `json:"opacity,omitempty"`
 	// Position places page numbers: 1-9 as on a phone keypad, 8 is bottom centre.
 	Position int `json:"position,omitempty"`
+	// Target is the format a conversion produces, a key of ConvertTargets.
+	Target string `json:"target,omitempty"`
 }
 
 // Validate checks options for the operation and fills defaults.
@@ -93,6 +154,11 @@ func (o *Options) Validate(op string, inputs int) error {
 		if o.Position < 1 || o.Position > 9 {
 			return fmt.Errorf("page number position must be between 1 and 9")
 		}
+	case OpConvert:
+		o.Target = strings.ToLower(strings.TrimSpace(o.Target))
+		if _, ok := ConvertTargets[o.Target]; !ok {
+			return fmt.Errorf("choose a format to convert to")
+		}
 	default:
 		return fmt.Errorf("unknown PDF tool %q", op)
 	}
@@ -113,7 +179,8 @@ func New(baseURL, apiKey string, timeout time.Duration) *Client {
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, http: &http.Client{Timeout: timeout}}
 }
 
-// Run performs op and returns the resulting PDF.
+// Run performs op and returns the resulting file: a PDF, or for conversions
+// the target format.
 func (c *Client) Run(ctx context.Context, op string, inputs []Input, opts Options) ([]byte, error) {
 	if err := opts.Validate(op, len(inputs)); err != nil {
 		return nil, err
@@ -121,6 +188,15 @@ func (c *Client) Run(ctx context.Context, op string, inputs []Input, opts Option
 	var path string
 	fields := map[string]string{}
 	switch op {
+	case OpConvert:
+		target := ConvertTargets[opts.Target]
+		if !target.NeedsServer() {
+			return nil, fmt.Errorf("converting to %s needs no PDF server", opts.Target)
+		}
+		path = target.endpoint
+		if target.format != "" {
+			fields["outputFormat"] = target.format
+		}
 	case OpMerge:
 		path = "/api/v1/general/merge-pdfs"
 		fields["sortType"] = "orderProvided"
@@ -153,7 +229,10 @@ func (c *Client) Run(ctx context.Context, op string, inputs []Input, opts Option
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	for _, in := range inputs {
-		part, err := form.CreateFormFile("fileInput", in.Name)
+		header := textproto.MIMEHeader{}
+		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="fileInput"; filename=%q`, in.Name))
+		header.Set("Content-Type", "application/pdf")
+		part, err := form.CreatePart(header)
 		if err != nil {
 			return nil, err
 		}
@@ -175,7 +254,11 @@ func (c *Client) Run(ctx context.Context, op string, inputs []Input, opts Option
 		return nil, err
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	req.Header.Set("Accept", "application/pdf")
+	if op == OpConvert {
+		req.Header.Set("Accept", "*/*")
+	} else {
+		req.Header.Set("Accept", "application/pdf")
+	}
 	if c.apiKey != "" {
 		req.Header.Set("X-API-KEY", c.apiKey)
 	}
@@ -190,6 +273,12 @@ func (c *Client) Run(ctx context.Context, op string, inputs []Input, opts Option
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, &HTTPError{Status: resp.StatusCode, Body: strings.TrimSpace(string(out[:min(len(out), 300)]))}
+	}
+	if op == OpConvert {
+		if err := CheckOutput(opts.Target, out); err != nil {
+			return nil, fmt.Errorf("stirling-pdf convert: %w", err)
+		}
+		return out, nil
 	}
 	if !bytes.HasPrefix(out, []byte("%PDF-")) {
 		return nil, fmt.Errorf("stirling-pdf %s returned something other than a PDF", op)

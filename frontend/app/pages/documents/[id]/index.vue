@@ -12,13 +12,14 @@
     RefreshCwIcon,
     ScanSearchIcon,
     Share2Icon,
-    SparklesIcon,
   } from "@lucide/vue";
   import { useIntervalFn } from "@vueuse/core";
   import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
   import { useRoute, useRouter } from "vue-router";
   import { toast } from "vue-sonner";
 
+  import DocumentSummaryPanel from "@/components/ai/DocumentSummaryPanel.vue";
+  import ConvertMenu from "@/components/documents/ConvertMenu.vue";
   import DocumentComments from "@/components/documents/DocumentComments.vue";
   import DocumentMetadataPanel from "@/components/documents/DocumentMetadataPanel.vue";
   import DocumentOcrViewer from "@/components/documents/DocumentOcrViewer.vue";
@@ -28,6 +29,7 @@
   import DocumentVersionHistory from "@/components/documents/DocumentVersionHistory.vue";
   import Microsoft365Editing from "@/components/documents/Microsoft365Editing.vue";
   import PdfTools from "@/components/documents/PdfTools.vue";
+  import ProvenanceCard from "@/components/documents/ProvenanceCard.vue";
   import FileTypeIcon from "@/components/FileTypeIcon.vue";
   import EnvelopeCard from "@/components/signing/EnvelopeCard.vue";
   import StatusBadges from "@/components/StatusBadges.vue";
@@ -446,6 +448,7 @@
           :document-id="doc.id"
           @changed="load"
         />
+        <ConvertMenu :document-id="doc.id" :document-name="doc.name" />
         <Button v-if="can('sign')" size="sm" variant="outline" class="gap-1.5" as-child>
           <NuxtLink :to="`/documents/${doc.id}/sign`">
             <PenLineIcon class="h-3.5 w-3.5" /> Request signatures
@@ -525,14 +528,6 @@
         Mark {{ sensitivityLabel[suggestedSensitivity] }}
       </Button>
     </div>
-    <div v-if="aiSummary" class="bg-card mb-4 rounded-xl border px-4 py-3 text-sm">
-      <p
-        class="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase"
-      >
-        <SparklesIcon class="size-3.5" /> Summary
-      </p>
-      <p class="leading-relaxed">{{ aiSummary }}</p>
-    </div>
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
       <div class="min-w-0 space-y-6">
@@ -543,6 +538,13 @@
           :version-id="doc.current_version_id"
           :can-download="can('download')"
           @download="handleDownload"
+        />
+
+        <DocumentSummaryPanel
+          :document-id="doc.id"
+          :version-id="doc.current_version_id"
+          :ready="doc.status !== 'uploaded' && doc.status !== 'processing'"
+          :preview="aiSummary"
         />
 
         <DocumentOcrViewer
@@ -629,6 +631,7 @@
             @changed="load"
           />
         </section>
+        <ProvenanceCard :document-id="doc.id" />
         <DocumentComments :document-id="doc.id" :can-comment="can('comment')" />
         <div class="border-border bg-card rounded-xl border p-4">
           <p class="text-muted-foreground mb-3 text-xs font-semibold tracking-wider uppercase">

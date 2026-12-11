@@ -1,4 +1,4 @@
-import type { ApiResponse, PdfJob, PdfOperation, PdfOptions } from "@/types/api";
+import type { ApiResponse, ConversionTrail, PdfJob, PdfOperation, PdfOptions } from "@/types/api";
 import { apiErrorMessage } from "@/utils/api";
 
 export const pdfToolsService = () => {
@@ -46,10 +46,16 @@ export const pdfToolsService = () => {
       `/pdf-tools/jobs${documentId ? `?document_id=${encodeURIComponent(documentId)}` : ""}`,
     );
 
+  const job = (id: string) => call<PdfJob>(`/pdf-tools/jobs/${encodeURIComponent(id)}`);
+
+  /** Where a document came from, what was converted from it, and what it can become. */
+  const conversions = (documentId: string) =>
+    call<ConversionTrail>(`/documents/${encodeURIComponent(documentId)}/conversions`);
+
   const retry = (id: string) =>
     call<PdfJob>(`/pdf-tools/jobs/${encodeURIComponent(id)}/retry`, { method: "POST" });
 
-  return { error, busy, run, jobs, retry };
+  return { error, busy, run, jobs, job, conversions, retry };
 };
 
 export const pdfOperationLabel: Record<PdfOperation, string> = {
@@ -58,4 +64,5 @@ export const pdfOperationLabel: Record<PdfOperation, string> = {
   rotate: "Rotate",
   watermark: "Watermark",
   page_numbers: "Page numbers",
+  convert: "Convert",
 };

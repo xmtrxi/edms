@@ -37,12 +37,24 @@ func (h *PDFToolsHandler) RegisterRoutes(api *echo.Group) {
 	g.GET("/jobs", h.list)
 	g.GET("/jobs/:id", h.get)
 	g.POST("/jobs/:id/retry", h.retry)
+
+	api.GET("/documents/:id/conversions", h.conversions, middleware.RequireAuth(h.auth))
+}
+
+// conversions returns where a document came from, the copies converted from
+// it, and the formats it can be converted to.
+func (h *PDFToolsHandler) conversions(c *echo.Context) error {
+	trail, err := h.pdf.Conversions(c.Request().Context(), actor(c), c.Param("id"))
+	if err != nil {
+		return h.error(c, err)
+	}
+	return respondJSON(c, http.StatusOK, dto.OK(trail))
 }
 
 func (h *PDFToolsHandler) status(c *echo.Context) error {
 	return respondJSON(c, http.StatusOK, dto.OK(map[string]any{
 		"enabled":    h.pdf.Enabled(),
-		"operations": []string{pdftools.OpMerge, pdftools.OpCompress, pdftools.OpRotate, pdftools.OpWatermark, pdftools.OpPageNumbers},
+		"operations": []string{pdftools.OpMerge, pdftools.OpCompress, pdftools.OpRotate, pdftools.OpWatermark, pdftools.OpPageNumbers, pdftools.OpConvert},
 	}))
 }
 
@@ -64,7 +76,7 @@ func (h *PDFToolsHandler) create(c *echo.Context) error {
 func (h *PDFToolsHandler) list(c *echo.Context) error {
 	jobs, err := h.pdf.List(c.Request().Context(), actor(c), c.QueryParam("document_id"))
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to list PDF jobs")
+		return serverError(c, err, "failed to list PDF jobs")
 	}
 	return respondJSON(c, http.StatusOK, dto.List(jobs, int64(len(jobs)), 1, len(jobs)))
 }

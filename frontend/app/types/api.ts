@@ -586,6 +586,7 @@ export interface ListDocumentsParams {
 
 export interface ManagedFolder {
   id: string;
+  storage_connection_id?: string;
   parent_id?: string;
   ancestor_ids?: string[];
   depth: number;
@@ -606,6 +607,7 @@ export interface FolderInput {
   description?: string;
   color?: string;
   inherit_permissions?: boolean;
+  storage_connection_id?: string;
 }
 
 export type FolderRole = "manager" | "editor" | "contributor" | "commenter" | "viewer" | "uploader";
@@ -762,7 +764,7 @@ export interface PdfPageSize {
   height: number;
 }
 
-export type PreviewKind = "pdf" | "image" | "text" | "video" | "audio";
+export type PreviewKind = "pdf" | "image" | "text" | "video" | "audio" | "docx";
 
 // ── Drive ──────────────────────────────────────────────────────────────────
 
@@ -1054,7 +1056,13 @@ export interface NotificationPage {
 
 // ── PDF tools ──────────────────────────────────────────────────────────────
 
-export type PdfOperation = "merge" | "compress" | "rotate" | "watermark" | "page_numbers";
+export type PdfOperation =
+  | "merge"
+  | "compress"
+  | "rotate"
+  | "watermark"
+  | "page_numbers"
+  | "convert";
 export type PdfJobStatus = "queued" | "running" | "retrying" | "succeeded" | "failed";
 
 export interface PdfOptions {
@@ -1063,6 +1071,7 @@ export interface PdfOptions {
   text?: string;
   opacity?: number;
   position?: number;
+  target?: ConvertTarget;
 }
 
 export interface PdfJob {
@@ -1118,4 +1127,121 @@ export interface ReconcileResult {
   ocr: number;
   pdf_jobs: number;
   dead_tasks: number;
+}
+
+// ── AI providers and document summaries ───────────────────────────────────
+
+export interface AIStatus {
+  enabled: boolean;
+  source: "organization" | "installation" | "none";
+}
+
+export interface AISettings {
+  source: "organization" | "installation" | "none";
+  preset?: string;
+  base_url?: string;
+  chat_model?: string;
+  embedding_model?: string;
+  has_api_key: boolean;
+  api_key_hint?: string;
+  updated_at?: string;
+}
+
+export interface AISettingsInput {
+  preset: string;
+  base_url: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+  chat_model: string;
+  embedding_model?: string;
+}
+
+export interface AITestResult {
+  ok: boolean;
+  reply?: string;
+  error?: string;
+}
+
+export interface DocumentInsight {
+  document_type?: string;
+  summary: string;
+  key_points: string[];
+  dates: { date: string; description: string }[];
+  parties: { name: string; role?: string }[];
+  action_items: { task: string; owner?: string; due?: string }[];
+}
+
+export interface DocumentSummary {
+  document_id: string;
+  document_name: string;
+  insight: DocumentInsight;
+  partial: boolean;
+  generated_at: string;
+}
+
+export type StorageKind = "local" | "s3" | "sharepoint" | "gdrive";
+
+export interface StorageEngine {
+  id: string;
+  name: string;
+  kind: StorageKind;
+  settings: Record<string, string>;
+  secret_fields: string[];
+  is_default: boolean;
+  status: "connected" | "error";
+  last_error?: string;
+  folders: number;
+  auto_sync: boolean;
+  sync_folder_id?: string;
+  last_sync_at?: string;
+  last_sync?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StorageEngineChoice {
+  id: string;
+  name: string;
+  kind: StorageKind;
+  is_default: boolean;
+  status: "connected" | "error";
+}
+
+export interface StorageEngineInput {
+  name: string;
+  kind: StorageKind;
+  settings: Record<string, string>;
+  secrets: Record<string, string>;
+  is_default?: boolean;
+}
+
+export type ConvertTarget = "pdf" | "docx" | "odt" | "pptx" | "txt" | "rtf" | "md";
+
+export interface ConversionSource {
+  visible: boolean;
+  document_id?: string;
+  name?: string;
+  mime_type?: string;
+  version?: number;
+  version_id?: string;
+  target: ConvertTarget;
+  converted_by?: string;
+  converted_by_name?: string;
+  converted_at: string;
+}
+
+export interface ConversionCopy {
+  document_id: string;
+  name: string;
+  mime_type: string;
+  target: ConvertTarget;
+  version?: number;
+  converted_by_name?: string;
+  converted_at: string;
+}
+
+export interface ConversionTrail {
+  derived_from: ConversionSource | null;
+  copies: ConversionCopy[];
+  targets: ConvertTarget[];
 }

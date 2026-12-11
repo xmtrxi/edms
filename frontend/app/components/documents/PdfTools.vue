@@ -57,7 +57,9 @@
   };
 
   const load = async () => {
-    jobs.value = (await pdf.jobs(props.documentId)) ?? [];
+    jobs.value = ((await pdf.jobs(props.documentId)) ?? []).filter(
+      (job) => job.operation !== "convert",
+    );
   };
 
   let stop: (() => void) | undefined;
@@ -68,6 +70,7 @@
     stop = subscribe(`user:${id}`, (event) => {
       if (event.type !== "pdf_job") return;
       const job = event.data as PdfJob;
+      if (job.operation === "convert") return;
       if (!job.document_ids.includes(props.documentId)) return;
       const index = jobs.value.findIndex((item) => item.id === job.id);
       const previous = index >= 0 ? jobs.value[index] : undefined;
