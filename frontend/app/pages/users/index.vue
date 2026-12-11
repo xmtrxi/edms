@@ -13,6 +13,7 @@
   import { computed, onMounted, shallowRef } from "vue";
   import { toast } from "vue-sonner";
 
+  import McpClientConfig from "@/components/agents/McpClientConfig.vue";
   import type { Member, MembershipRole } from "@/types/api";
   import { formatDate, initialsOf } from "@/utils/format";
 
@@ -131,28 +132,10 @@
   const agentWrite = shallowRef(false);
   const agentCreating = shallowRef(false);
   const agentToken = shallowRef("");
-  const agentCopied = shallowRef<"" | "token" | "config">("");
-  const agentConfig = computed(() =>
-    JSON.stringify(
-      {
-        mcpServers: {
-          edms: {
-            type: "http",
-            url: mcpUrl,
-            headers: { Authorization: `Bearer ${agentToken.value}` },
-          },
-        },
-      },
-      null,
-      2,
-    ),
-  );
-
   const openAgent = () => {
     agentName.value = "";
     agentWrite.value = false;
     agentToken.value = "";
-    agentCopied.value = "";
     agentOpen.value = true;
   };
 
@@ -166,15 +149,6 @@
     }
     agentToken.value = result.token;
     toast.success(`${agentName.value.trim()} added`);
-  };
-
-  const copyAgent = async (what: "token" | "config") => {
-    try {
-      await navigator.clipboard.writeText(what === "token" ? agentToken.value : agentConfig.value);
-      agentCopied.value = what;
-    } catch {
-      toast.error("Copy failed. Select the text and copy it manually.");
-    }
   };
 
   onMounted(() => {
@@ -423,53 +397,22 @@
   </Dialog>
 
   <Dialog v-model:open="agentOpen">
-    <DialogContent class="sm:max-w-lg">
+    <DialogContent
+      :class="agentToken ? 'sm:max-w-2xl' : 'sm:max-w-lg'"
+      class="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto"
+    >
       <DialogHeader>
         <DialogTitle>{{ agentToken ? "Connect your agent" : "Add an AI agent" }}</DialogTitle>
-        <DialogDescription>
+        <DialogDescription v-if="agentToken">
+          Pick the app you use and paste the settings. Removing the agent revokes its token.
+        </DialogDescription>
+        <DialogDescription v-else>
           Agents are members that work through MCP. They see only what you share with them, like
           anyone else, and every action shows up in the audit log.
         </DialogDescription>
       </DialogHeader>
 
-      <div v-if="agentToken" class="space-y-4">
-        <div class="space-y-1.5">
-          <Label for="agent-token">Token</Label>
-          <div class="flex gap-2">
-            <Input
-              id="agent-token"
-              :model-value="agentToken"
-              readonly
-              class="font-mono text-xs"
-              @focus="($event.target as HTMLInputElement).select()"
-            />
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Copy token"
-              @click="copyAgent('token')"
-            >
-              <CheckIcon v-if="agentCopied === 'token'" class="size-4" />
-              <CopyIcon v-else class="size-4" />
-            </Button>
-          </div>
-          <p class="text-muted-foreground text-xs">
-            This is the only time the token is shown. Removing the agent revokes it.
-          </p>
-        </div>
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between">
-            <Label>MCP client settings</Label>
-            <Button variant="ghost" size="sm" class="h-7 gap-1.5" @click="copyAgent('config')">
-              <CheckIcon v-if="agentCopied === 'config'" class="size-3.5" />
-              <CopyIcon v-else class="size-3.5" />Copy
-            </Button>
-          </div>
-          <pre class="bg-muted max-h-48 overflow-auto rounded-lg p-3 font-mono text-xs">{{
-            agentConfig
-          }}</pre>
-        </div>
-      </div>
+      <McpClientConfig v-if="agentToken" :token="agentToken" :url="mcpUrl" />
 
       <form v-else class="space-y-4" @submit.prevent="createAgent">
         <div class="space-y-1.5">
@@ -497,7 +440,8 @@
         <Button v-if="agentToken" @click="agentOpen = false">Done</Button>
         <template v-else>
           <Button variant="outline" @click="agentOpen = false">Cancel</Button>
-          <Button :disabled="!agentName.trim() || agentCreating" @click="createAgent">
+          <Button class="gap-2" :disabled="!agentName.trim() || agentCreating" @click="createAgent">
+            <Spinner v-if="agentCreating" />
             {{ agentCreating ? "Adding…" : "Add agent" }}
           </Button>
         </template>

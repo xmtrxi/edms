@@ -3,6 +3,7 @@
   import { computed, onMounted, shallowRef } from "vue";
   import { toast } from "vue-sonner";
 
+  import McpClientConfig from "@/components/agents/McpClientConfig.vue";
   import { Badge } from "@/components/ui/badge";
   import { Button } from "@/components/ui/button";
   import { Checkbox } from "@/components/ui/checkbox";
@@ -17,6 +18,8 @@
   const name = shallowRef("");
   const scopes = shallowRef<string[]>(["webdav", "read", "write"]);
   const secret = shallowRef("");
+  const secretScopes = shallowRef<string[]>([]);
+  const mcpUrl = `${String(useRuntimeConfig().public.apiBase).replace(/\/$/, "")}/mcp`;
   const copied = shallowRef("");
   const busy = shallowRef(false);
 
@@ -62,6 +65,7 @@
         body: { name: name.value.trim(), scopes: scopes.value },
       });
       secret.value = res.data.secret ?? "";
+      secretScopes.value = [...scopes.value];
       name.value = "";
       await load();
     } catch (err) {
@@ -134,7 +138,17 @@
         </p>
       </div>
 
-      <div v-if="secret" class="border-primary/40 bg-primary/5 space-y-2 rounded-xl border p-4">
+      <div
+        v-if="secret && secretScopes.includes('mcp')"
+        class="border-primary/40 bg-primary/5 min-w-0 space-y-3 rounded-xl border p-4"
+      >
+        <p class="text-sm font-medium">Copy your new token now. It won’t be shown again.</p>
+        <McpClientConfig :token="secret" :url="mcpUrl" />
+      </div>
+      <div
+        v-else-if="secret"
+        class="border-primary/40 bg-primary/5 space-y-2 rounded-xl border p-4"
+      >
         <p class="text-sm font-medium">Copy your new token now. It won’t be shown again.</p>
         <div class="flex gap-2">
           <Input :model-value="secret" readonly class="h-8 font-mono text-xs" />
